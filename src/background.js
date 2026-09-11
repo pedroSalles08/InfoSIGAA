@@ -193,6 +193,8 @@ function startRefresh(options = {}) {
     startedAt: new Date().toISOString(),
     timeoutId,
     abortReason: "",
+    privacyContext: null,
+    scope: options.scope === "all" ? "all" : "auto",
     lockedTabIds: new Set(),
     progress: { phase: "preparing", completedCourses: 0, totalCourses: 0, currentCourseName: "" },
     promise: null
@@ -209,10 +211,15 @@ function startRefresh(options = {}) {
     await broadcastLock(true);
     const activePage = await captureSigaaPage(sourceTab);
     const privacyContext = await globalThis.InfoSigaaPrivacyStorage.getContext({ incognito: activePage.incognito });
+    activeRefresh.privacyContext = privacyContext;
     const data = await globalThis.SigaaFetcher.refreshAllGrades(activePage, privacyContext, {
       signal: controller.signal,
-      onProgress: updateProgress
+      onProgress: updateProgress,
+      scope: activeRefresh.scope
     });
+    if (data?.collectionReceipt) {
+      await globalThis.InfoSigaaPrivacyStorage.saveCollectionReceipt(privacyContext, data.collectionReceipt);
+    }
     lastRefreshResponse = {
       ok: true,
       refreshId: activeRefresh.refreshId,
@@ -221,8 +228,29 @@ function startRefresh(options = {}) {
     };
     setRefreshActionState(data?.ok ? "success" : "error");
     return data;
-  })().catch((error) => {
+  })().catch(async (error) => {
     const message = activeRefresh?.abortReason || error.message || "Falha ao atualizar os dados.";
+    const receiptContext = activeRefresh?.privacyContext;
+    const receiptStartedAt = activeRefresh?.startedAt || new Date().toISOString();
+    const receiptScope = activeRefresh?.scope === "all" ? "all" : "single_course";
+    if (receiptContext) {
+      try {
+        const snapshot = await globalThis.InfoSigaaPrivacyStorage.loadData(receiptContext);
+        await globalThis.InfoSigaaPrivacyStorage.saveCollectionReceipt(receiptContext, {
+          schemaVersion: 1,
+          attemptedAt: receiptStartedAt,
+          finishedAt: new Date().toISOString(),
+          outcome: controller.signal.aborted ? "cancelled" : "failed",
+          scope: receiptScope,
+          snapshotAt: snapshot?.updatedAt || "",
+          comparisonBaseAt: "",
+          updatedCourseIds: [],
+          preservedCourseIds: (snapshot?.courses || []).map((course) => String(course.courseId || course.code || "")).filter(Boolean),
+          comparableCourseIds: [],
+          failedCourses: [{ courseId: "", message }]
+        });
+      } catch (_receiptError) {}
+    }
     lastRefreshResponse = {
       ok: false,
       refreshId: activeRefresh?.refreshId || "",
@@ -303,7 +331,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   if (message?.type !== "refreshGrades" && message?.type !== "startRefresh") return false;
-  startRefresh({ tabId: message.sourceTabId })
+  startRefresh({ tabId: message.sourceTabId, scope: message.scope })
     .then((data) => sendResponse({ ok: true, data }))
     .catch((error) => sendResponse({ ok: false, error: error.message }));
   return true;

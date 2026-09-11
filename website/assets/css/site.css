@@ -1127,6 +1127,44 @@ code {
   font-size: 0.88rem;
 }
 
+.installation-layout {
+  max-width: 830px;
+  padding-top: 56px;
+  padding-bottom: 88px;
+}
+
+.store-download-card {
+  margin-top: 0;
+}
+
+.download-card > .store-product {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.store-product img {
+  flex: 0 0 auto;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+.store-product > div {
+  display: grid;
+  gap: 5px;
+}
+
+.store-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: var(--space-4) 0 0;
+  color: var(--muted-soft) !important;
+  font-size: 0.82rem;
+}
+
 .download-links {
   display: flex;
   flex-wrap: wrap;
@@ -1665,6 +1703,15 @@ code {
   .download-card {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .installation-layout {
+    padding-top: 44px;
+    padding-bottom: 64px;
+  }
+
+  .store-download-card .button {
+    width: 100%;
   }
 
   .privacy-panel {

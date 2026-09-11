@@ -68,9 +68,10 @@ assert.strictEqual(merged.courses[0].periods[0].grades[0].value, "9,5");
 assert.strictEqual(merged.courses[0].periods[0].grades[0].changeType, "changed");
 assert.strictEqual(merged.courses[0].periods[0].grades[0].previousValue, "8,0");
 assert.strictEqual(merged.courses[0].recentChangeStatus, "changed");
-assert.deepStrictEqual(merged.courses[0].teachers, ["DANIELA SCHITTLER"]);
-assert.strictEqual(merged.courses[1], courseB);
-assert.strictEqual(merged.courses[1].recentChangeStatus, "new");
+assert.strictEqual(merged.courses[0].teachers, undefined, "A atualização não deve preservar docentes legados.");
+assert.strictEqual(merged.courses[1].courseId, courseB.courseId);
+assert.strictEqual(merged.courses[1].recentChangeStatus, "unchanged");
+assert.deepStrictEqual(merged.courses[1].changes, []);
 
 const unknownCourse = makeCourse({
   courseId: "99990003",
@@ -81,8 +82,8 @@ const unknownCourse = makeCourse({
 const withUnknownCourse = snapshot.mergeActiveCourse(previousData, unknownCourse, "2026-08-01T11:00:00.000Z");
 
 assert.strictEqual(withUnknownCourse.courses.length, 3);
-assert.strictEqual(withUnknownCourse.courses[0], courseA);
-assert.strictEqual(withUnknownCourse.courses[1], courseB);
+assert.strictEqual(withUnknownCourse.courses[0].courseId, courseA.courseId);
+assert.strictEqual(withUnknownCourse.courses[1].courseId, courseB.courseId);
 assert.strictEqual(withUnknownCourse.courses[2].courseId, "99990003");
 assert.strictEqual(withUnknownCourse.courses[2].recentChangeStatus, "unchanged");
 assert.deepStrictEqual(withUnknownCourse.courses[2].changes, []);
@@ -104,7 +105,7 @@ const differentYear = makeCourse({
 const withDifferentYear = snapshot.mergeActiveCourse(previousData, differentYear, "2026-08-01T13:00:00.000Z");
 
 assert.strictEqual(withDifferentYear.courses.length, 3);
-assert.strictEqual(withDifferentYear.courses[0], courseA);
+assert.strictEqual(withDifferentYear.courses[0].courseId, courseA.courseId);
 assert.strictEqual(withDifferentYear.courses[2].courseId, "PAGE_COURSE");
 
 const errorCourse = makeCourse({
@@ -175,5 +176,30 @@ assert.deepStrictEqual(
   semanticChanges.courses[0].changes.map((change) => change.field).sort(),
   ["semester:1:101:assessment", "semester:1:result"]
 );
+
+function semanticFullCourse(values) {
+  const course = semanticCourse(values.assessment, values.semesterResult);
+  course.summary = { faltas: values.absences };
+  course.performance.annual = {
+    average: semanticValue("annual:average", "annual_average", values.annualAverage),
+    result: semanticValue("annual:result", "annual_result", values.annualResult),
+    situation: semanticValue("annual:situation", "annual_situation", values.situation)
+  };
+  course.performance.exam = semanticValue("exam:result", "exam_result", values.exam);
+  course.performance.unclassified = [semanticValue("other:nota", "unclassified", values.other)];
+  return course;
+}
+
+const whitelistedChanges = snapshot.annotateChanges(
+  { ok: true, updatedAt: "2026-08-03T10:00:00.000Z", courses: [semanticFullCourse({ assessment: "9,0", semesterResult: "8,0", absences: "6", annualAverage: "7,8", annualResult: "NOVO", situation: "CONCLUÍDO", exam: "8,0", other: "2" })] },
+  { ok: true, courses: [semanticFullCourse({ assessment: "8,0", semesterResult: "7,5", absences: "4", annualAverage: "7,0", annualResult: "ANTIGO", situation: "CURSANDO", exam: "6,0", other: "1" })] }
+);
+const whitelistedFields = whitelistedChanges.courses[0].changes.map((change) => change.field);
+assert.ok(whitelistedFields.includes("summary:faltas"), "Faltas devem entrar no boletim de mudanças.");
+assert.ok(whitelistedFields.includes("annual:average"));
+assert.ok(whitelistedFields.includes("annual:situation"));
+assert.ok(!whitelistedFields.includes("annual:result"), "Resultado anual genérico não deve entrar em mudanças.");
+assert.ok(!whitelistedFields.includes("exam:result"), "Exame não deve entrar em mudanças.");
+assert.ok(!whitelistedFields.includes("other:nota"), "Campos não classificados não devem entrar em mudanças.");
 
 console.log("snapshot-smoke-ok");

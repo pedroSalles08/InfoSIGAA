@@ -154,8 +154,8 @@ async function run() {
   assert.strictEqual(totalFailure.cachedData.needsAcademicModelRefresh, true);
   assert.strictEqual(
     fetchCount,
-    5,
-    "O atestado consolidado deve acrescentar somente uma requisicao a atualizacao completa."
+    4,
+    "A atualização completa não deve requisitar o atestado de matrícula."
   );
 
   console.log("session-expiry-smoke-ok");

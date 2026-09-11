@@ -76,6 +76,18 @@
     return value?.availability === "available";
   }
 
+  function availabilityText(value) {
+    if (typeof value === "string") return normalizeText(value) || "Ainda não informado";
+    if (value?.availability === "available") return normalizeText(value.value || value.rawValue);
+    if (value?.availability === "not_exposed") return "Não disponível";
+    return "Ainda não informado";
+  }
+
+  function isCommonSituation(value) {
+    const normalized = normalizeSearchText(typeof value === "string" ? value : value?.value || value?.rawValue);
+    return normalized === "cursando" || normalized === "matriculado";
+  }
+
   function legacyGradeValue(grade) {
     return normalizeText(grade?.value || grade?.valor);
   }
@@ -119,6 +131,18 @@
       value: legacyGradeValue(grade),
       availability: "available"
     };
+  }
+
+  function resolveSemesterFocus(preferences, year, courses = []) {
+    const preferred = semesterFocus(preferences, year);
+    if (preferred) return preferred;
+    const hasSecondSemesterData = (courses || []).some((course) => {
+      const performance = academicModel.getCoursePerformance(course);
+      const second = (performance.semesters || []).find((item) => Number(item.number) === 2);
+      return hasAvailableValue(second?.result) || (second?.assessments || []).some(hasAvailableValue) ||
+        legacyAssessments(course, 2).some(hasAvailableValue);
+    });
+    return hasSecondSemesterData ? 2 : 1;
   }
 
   function courseHasGrades(course) {
@@ -174,7 +198,6 @@
       course,
       name: courseName(course),
       originalTitle: originalCourseTitle(course),
-      teachers: Array.isArray(course?.teachers) ? course.teachers.map(normalizeText).filter(Boolean) : [],
       state,
       stateMessage: course?.refreshError || course?.error || course?.message || "",
       hasGrades: courseHasGrades(course),
@@ -208,8 +231,7 @@
       view.name,
       view.originalTitle,
       view.course?.name,
-      view.course?.code,
-      ...view.teachers
+      view.course?.code
     ].filter(Boolean).join(" "));
     return haystack.includes(normalizedQuery);
   }
@@ -257,18 +279,120 @@
     return items;
   }
 
+  function courseKey(course) {
+    return normalizeText(course?.courseId || course?.code || course?.name || course?.rawTitle);
+  }
+
+  function getCollectionView(data, receipt) {
+    const courses = data?.courses || [];
+    const changes = collectChanges(courses);
+    if (!data) {
+      if (receipt?.outcome === "failed" || receipt?.outcome === "cancelled") {
+        return {
+          state: receipt.outcome,
+          tone: receipt.outcome === "failed" ? "danger" : "warning",
+          headline: receipt.outcome === "failed" ? "A atualização falhou" : "A atualização foi cancelada",
+          detail: "Primeira coleta necessária — nenhum snapshot acadêmico foi salvo.",
+          changes: [],
+          preservedCourses: [],
+          failedCourses: receipt.failedCourses || []
+        };
+      }
+      return {
+        state: "empty",
+        tone: "neutral",
+        headline: "Primeira coleta necessária",
+        detail: "Entre no SIGAA e atualize para carregar seus dados acadêmicos.",
+        changes: [],
+        preservedCourses: [],
+        failedCourses: []
+      };
+    }
+
+    if (!receipt) {
+      return {
+        state: "legacy",
+        tone: "neutral",
+        headline: "Dados anteriores disponíveis",
+        detail: "Atualize para verificar a integridade da coleta e comparar mudanças.",
+        changes,
+        preservedCourses: [],
+        failedCourses: []
+      };
+    }
+
+    const updatedIds = new Set(receipt.updatedCourseIds || []);
+    const preservedIds = new Set(receipt.preservedCourseIds || []);
+    const preservedCourses = courses.filter((course) => preservedIds.has(courseKey(course)));
+    const failedCourses = (receipt.failedCourses || []).map((failure) => ({
+      ...failure,
+      course: courses.find((course) => courseKey(course) === failure.courseId) || null
+    }));
+    const firstCollection = !receipt.comparisonBaseAt && !["failed", "cancelled"].includes(receipt.outcome);
+
+    if (receipt.outcome === "failed" || receipt.outcome === "cancelled") {
+      return {
+        state: receipt.outcome,
+        tone: receipt.outcome === "failed" ? "danger" : "warning",
+        headline: receipt.outcome === "failed" ? "A atualização falhou" : "A atualização foi cancelada",
+        detail: data.updatedAt
+          ? "Os dados anteriores foram preservados e continuam identificados pela data."
+          : "Nenhum dado acadêmico foi substituído.",
+        changes: [],
+        preservedCourses: courses,
+        failedCourses
+      };
+    }
+
+    const updatedCount = updatedIds.size;
+    const total = courses.length;
+    const partial = receipt.outcome === "partial" || (receipt.scope === "single_course" && updatedCount < total);
+    const remainingAfterSingle = Math.max(0, total - updatedCount);
+    const partialTail = receipt.scope === "single_course" && remainingAfterSingle > 0
+      ? `${remainingAfterSingle} ${remainingAfterSingle === 1 ? "permanece com a coleta anterior" : "permanecem com a coleta anterior"}`
+      : preservedCourses.length
+      ? `${preservedCourses.length} ${preservedCourses.length === 1 ? "exibe dado anterior" : "exibem dados anteriores"}`
+      : `${failedCourses.length} ${failedCourses.length === 1 ? "não pôde ser atualizada" : "não puderam ser atualizadas"}`;
+    const headline = partial
+      ? `${updatedCount} ${updatedCount === 1 ? "disciplina atualizada" : "disciplinas atualizadas"}; ${partialTail}.`
+      : total === 0
+        ? "Coleta concluída, sem disciplinas disponíveis."
+      : `Todas as ${total} ${total === 1 ? "disciplina foi atualizada" : "disciplinas foram atualizadas"}.`;
+    const changedCourseCount = new Set(changes.map((item) => item.course)).size;
+    const detail = firstCollection
+      ? "Primeira coleta concluída — ainda não há comparação."
+      : changes.length
+        ? `${changes.length} ${changes.length === 1 ? "mudança" : "mudanças"} em ${changedCourseCount} ${changedCourseCount === 1 ? "disciplina" : "disciplinas"}.`
+        : "Nenhuma mudança desde a coleta anterior.";
+    return {
+      state: receipt.outcome,
+      tone: partial ? "warning" : "ok",
+      headline,
+      detail,
+      changes: firstCollection ? [] : changes,
+      preservedCourses,
+      failedCourses,
+      comparisonBaseAt: receipt.comparisonBaseAt || ""
+    };
+  }
+
   const api = {
+    availabilityText,
     collectChanges,
     courseHasGrades,
+    courseKey,
     courseName,
     filterCourses,
+    getCollectionView,
     getCourseView,
     getFocusedAssessments,
     getOverview,
     hasRecentChange,
+    isCommonSituation,
     normalizeSearchText,
     normalizeSemesterFocus,
     originalCourseTitle,
+    resolveSemesterFocus,
     selectedYear,
     semesterFocus
   };

@@ -63,7 +63,7 @@
   }
 
   function getSemesterFocus() {
-    return uiModel.semesterFocus(uiPreferences, selectedYear());
+    return uiModel.resolveSemesterFocus(uiPreferences, selectedYear(), currentData?.courses || []);
   }
 
   function syncSemesterFocusControl() {
@@ -510,7 +510,7 @@
       focus ? renderCompactStat(`${focus}º sem.`, semesterResult?.availability === "available" ? semesterResult.value : "Não informado", "average") : null,
       renderCompactStat("Média anual", view.annualAverage?.value || course.summary?.mediaAnual, "average"),
       renderCompactStat("Faltas", course.summary?.faltas, "absence"),
-      renderCompactStat("Situação", view.situation?.value || course.summary?.situacao || course.summary?.resultado, "status")
+      renderCompactStat("Situação", view.situation?.value || course.summary?.situacao, "status")
     ].filter(Boolean).forEach((item) => stats.appendChild(item));
 
     if (stats.childElementCount > 0) {
@@ -605,7 +605,6 @@
   function renderSummary(summary) {
     const entries = [
       ["Média anual", summary?.mediaAnual],
-      ["Resultado", summary?.resultado],
       ["Faltas", summary?.faltas],
       ["Situação", summary?.situacao]
     ].filter(([, value]) => value);
@@ -713,7 +712,6 @@
 
     const summary = renderSummary({
       mediaAnual: view.annualAverage?.availability === "available" ? view.annualAverage.value : course.summary?.mediaAnual,
-      resultado: view.annualResult?.availability === "available" ? view.annualResult.value : course.summary?.resultado,
       faltas: course.summary?.faltas,
       situacao: view.situation?.availability === "available" ? view.situation.value : course.summary?.situacao
     });
@@ -779,12 +777,6 @@
     }
 
     headingBlock.appendChild(title);
-
-    const teachers = view.teachers;
-
-    if (teachers.length > 0) {
-      headingBlock.appendChild(createElement("p", "course-teacher muted", teachers.join(" e ")));
-    }
 
     header.appendChild(headingBlock);
     headerActions.appendChild(getBadge(course));

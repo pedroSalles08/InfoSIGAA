@@ -101,7 +101,7 @@ async function run() {
   assert.deepStrictEqual(preferences, { semesterFocusByYear: { 2026: 2 } });
   assert.deepStrictEqual(await storage.getUiPreferences(), preferences);
   await storage.setSemesterFocus("2026", 99);
-  assert.strictEqual((await storage.getUiPreferences()).semesterFocusByYear[2026], 0);
+  assert.strictEqual((await storage.getUiPreferences()).semesterFocusByYear[2026], undefined);
   assert.strictEqual(local.values[storage.DATA_KEY].owner.enrollment, "0000000000", "Salvar o período não deve regravar o snapshot acadêmico.");
 
   await storage.setDeviceMode(storage.PUBLIC_MODE);
@@ -115,6 +115,30 @@ async function run() {
   assert.strictEqual((await storage.loadData(publicContext)).owner.enrollment, "0000000000");
   assert.strictEqual((await storage.loadData(incognitoContext)).owner.enrollment, "00000000000");
   assert.strictEqual(local.values[storage.DATA_KEY], undefined);
+
+  const receipt = {
+    schemaVersion: 1,
+    attemptedAt: "2026-08-04T12:00:00.000Z",
+    finishedAt: "2026-08-04T12:01:00.000Z",
+    outcome: "partial",
+    scope: "all",
+    snapshotAt: "2026-08-04T12:01:00.000Z",
+    comparisonBaseAt: "2026-08-03T12:00:00.000Z",
+    updatedCourseIds: ["A"],
+    preservedCourseIds: ["B"],
+    comparableCourseIds: ["A"],
+    failedCourses: [{ courseId: "B", message: "Falha" }]
+  };
+  await storage.saveCollectionReceipt(publicContext, receipt);
+  assert.deepStrictEqual(await storage.loadCollectionReceipt(publicContext), receipt);
+  await storage.saveSimulationSettings(publicContext, {
+    byYearAndCourse: { "2026:A": { composition: "weighted", target: 8, weightsBySourceKey: { p1: 2 } } }
+  });
+  assert.deepStrictEqual((await storage.loadSimulationSettings(publicContext)).byYearAndCourse["2026:A"], {
+    composition: "weighted",
+    target: 8,
+    weightsBySourceKey: { p1: 2 }
+  });
 
   await storage.restrictStorageAccess();
   assert.strictEqual(local.accessLevel, "TRUSTED_CONTEXTS");

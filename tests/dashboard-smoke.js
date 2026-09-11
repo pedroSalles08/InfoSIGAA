@@ -9,14 +9,14 @@ const popup = fs.readFileSync("popup.html", "utf8");
 const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
 
 [
-  "semester-focus", "attendance-summary", "courses", "annual-simulator",
-  "custom-scenario", "refresh", "cancel-refresh", "open-sigaa"
+  "semester-focus", "collection-bulletin", "course-search", "courses",
+  "refresh", "cancel-refresh", "open-sigaa"
 ].forEach((id) => assert.match(html, new RegExp(`id=["']${id}["']`)));
-assert.match(html, /1º semestre × 40% \+ 2º semestre × 60%/);
 assert.match(script, /calculateRequiredSecondSemester/);
-assert.match(script, /calculateAnnual/);
-assert.match(script, /semesterFocusByYear/);
-assert.match(script, /Não informado/);
+assert.match(script, /scope: "all"/);
+assert.match(script, /Ainda não informado/);
+assert.doesNotMatch(html, /Visão anual|attendance-summary|annual-simulator|custom-scenario/);
+assert.doesNotMatch(`${html}\n${script}`, /Resultado no SIGAA/);
 assert.doesNotMatch(`${html}\n${script}`, /Margem|Estimativa/i, "O dashboard não deve exibir estimativas de faltas.");
 assert.doesNotMatch(html, /Frequência por data|heatmap|attendance-filter/);
 assert.doesNotMatch(script, /attendanceDays|renderHeatmap|aggregateAttendance/);

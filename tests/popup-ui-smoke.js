@@ -21,9 +21,9 @@ assert.deepStrictEqual(ids(uiModel.filterCourses(courses, { filter: "no-grades" 
 assert.deepStrictEqual(ids(uiModel.filterCourses(courses, { filter: "changed" })), ["fisica-ii", "calculo-numerico"]);
 assert.deepStrictEqual(ids(uiModel.filterCourses(courses, { filter: "errors" })), ["historia-tecnologia", "biologia"]);
 assert.deepStrictEqual(
-  ids(uiModel.filterCourses(courses, { query: "ana beatriz" })),
+  ids(uiModel.filterCourses(courses, { query: "445566" })),
   ["projeto-integrador"],
-  "A busca deve encontrar docentes mesmo quando o nome da disciplina é longo."
+  "A busca deve encontrar o código mesmo quando o nome da disciplina é longo."
 );
 
 const physics = courses[0];

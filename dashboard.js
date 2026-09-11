@@ -7,16 +7,22 @@
   const uiModel = globalThis.InfoSigaaUiModel;
   const storage = globalThis.InfoSigaaPrivacyStorage;
   const elements = Object.fromEntries([
-    "last-updated", "semester-focus", "privacy-mode", "refresh", "cancel-refresh", "open-sigaa", "status",
-    "metrics", "attendance-summary", "changes", "courses", "simulator-course",
-    "simulator-s1", "simulator-s2", "simulator-target", "simulator-output", "scenario-type", "scenario-values",
-    "scenario-weights", "scenario-output", "weights-label"
+    "last-attempt", "privacy-mode", "refresh", "cancel-refresh", "open-sigaa", "status",
+    "collection-bulletin", "semester-focus", "course-search", "course-count", "focus-column-label", "courses"
   ].map((id) => [id, document.getElementById(id)]));
 
   let currentData = null;
+  let collectionReceipt = null;
   let uiPreferences = { semesterFocusByYear: {} };
+  let simulationSettings = { schemaVersion: 1, byYearAndCourse: {} };
   let privacyContext = null;
   let refreshTimer = null;
+  let searchQuery = "";
+  let expandedCourseId = "";
+  let simulatorCourseId = "";
+  let simulatorMode = "annual";
+  let showAllChanges = false;
+  const scenarioDrafts = new Map();
 
   function create(tag, className = "", text = "") {
     const node = document.createElement(tag);
@@ -25,16 +31,25 @@
     return node;
   }
 
+  function setStatus(message = "", variant = "") {
+    elements.status.hidden = !message;
+    elements.status.textContent = message;
+    elements.status.className = `status${variant ? ` ${variant}` : ""}`;
+  }
+
   function formatNumber(value, digits = 1) {
     return uiFormat.formatNumber(value, digits);
   }
 
-  function formatUpdated(value) {
-    return uiFormat.formatUpdatedAt(value);
+  function formatDate(value) {
+    if (!value) return "data não disponível";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "data não disponível";
+    return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }).format(date);
   }
 
-  function courseName(course) {
-    return uiModel.courseName(course);
+  function formatDateTime(value) {
+    return value ? uiFormat.formatDateTime(value) : "";
   }
 
   function selectedYear() {
@@ -42,264 +57,541 @@
   }
 
   function focusSemester() {
-    return uiModel.normalizeSemesterFocus(elements["semester-focus"].value);
+    return uiModel.normalizeSemesterFocus(elements["semester-focus"].value) || 1;
   }
 
-  function setStatus(message = "", variant = "") {
-    elements.status.hidden = !message;
-    elements.status.textContent = message;
-    elements.status.className = `status${variant ? ` ${variant}` : ""}`;
+  function courseKey(course) {
+    return uiModel.courseKey(course);
   }
 
-  function metric(label, value) {
-    const item = create("div", "metric");
-    item.append(create("span", "", label), create("strong", "", String(value)));
-    return item;
+  function getCourse(id) {
+    return (currentData?.courses || []).find((course) => courseKey(course) === id) || null;
   }
 
-  function renderMetrics() {
-    const courses = currentData?.courses || [];
-    const focus = focusSemester();
-    const overview = uiModel.getOverview(courses, focus);
-    const absencesText = overview.reportedAbsenceCourses === 0
-      ? "Não informadas"
-      : overview.reportedAbsenceCourses === courses.length
-        ? formatNumber(overview.totalAbsences, 2)
-        : `${formatNumber(overview.totalAbsences, 2)} em ${overview.reportedAbsenceCourses} matérias`;
-    elements.metrics.replaceChildren(
-      metric("Disciplinas", overview.courses),
-      metric(focus ? `Resultados do ${focus}º semestre` : "Semestre em foco", focus ? overview.semesterResults : "Visão anual"),
-      metric("Médias anuais informadas", `${overview.annualAverages} de ${courses.length}`),
-      metric("Faltas informadas", absencesText),
-      metric("Mudanças", overview.changeItems)
-    );
+  function availabilityNode(value, className = "") {
+    const text = uiModel.availabilityText(value);
+    const available = typeof value === "string" ? Boolean(value) : value?.availability === "available";
+    return create("strong", `${className}${available ? "" : " unavailable"}`.trim(), text);
   }
 
-  function attendanceValue(value, suffix = "") {
-    return Number.isFinite(value) ? `${formatNumber(value, 2)}${suffix}` : "Não informado";
+  function changeValue(value) {
+    return String(value || "").trim() || "Ainda não informado";
   }
 
-  function renderAttendance() {
-    const fragment = document.createDocumentFragment();
-    (currentData?.courses || []).forEach((course) => {
-      const attendance = uiModel.getCourseView(course, focusSemester()).attendance;
-      const card = create("article", `attendance-card ${attendance?.status || "unknown"}`);
-      const header = create("header");
-      header.appendChild(create("h3", "", courseName(course)));
-      const values = create("div", "attendance-values");
-      values.append(
-        stat("Faltas", attendanceValue(attendance?.faltas)),
-        stat("Aulas ministradas", attendanceValue(attendance?.aulasMinistradas)),
-        stat("Carga total", attendanceValue(attendance?.aulasTotal)),
-        stat("Presença atual", attendanceValue(attendance?.presencaAtual, "%")),
-        stat("Máxima possível", attendanceValue(attendance?.presencaFinalMaxima, "%"))
-      );
-      card.append(header, values);
-      fragment.appendChild(card);
-    });
-    elements["attendance-summary"].replaceChildren(fragment);
-    if (!currentData?.courses?.length) {
-      elements["attendance-summary"].appendChild(create("p", "empty", "Nenhuma disciplina disponível."));
+  function renderBulletin() {
+    const view = uiModel.getCollectionView(currentData, collectionReceipt);
+    const bulletin = elements["collection-bulletin"];
+    bulletin.className = `collection-bulletin tone-${view.tone}`;
+
+    const summary = create("div", "bulletin-summary");
+    const state = create("div", "bulletin-state");
+    state.appendChild(create("span", "state-dot"));
+    const stateCopy = create("div");
+    stateCopy.append(create("h3", "", view.headline), create("p", "", view.detail));
+    state.appendChild(stateCopy);
+
+    const meta = create("div", "bulletin-meta");
+    const timestamp = collectionReceipt?.finishedAt || collectionReceipt?.attemptedAt || currentData?.updatedAt;
+    meta.append(create("strong", "", collectionReceipt ? "Última tentativa" : "Dados disponíveis"), create("p", "", formatDateTime(timestamp) || "Data não disponível"));
+    if (view.comparisonBaseAt) {
+      meta.append(create("strong", "", "Comparação"), create("p", "", `Desde ${formatDate(view.comparisonBaseAt)}`));
     }
+    summary.append(state, meta);
+    bulletin.replaceChildren(summary);
+
+    const details = create("div", "bulletin-details");
+    if (view.preservedCourses.length) {
+      const preserved = create("ul", "preserved-list");
+      view.preservedCourses.forEach((course) => {
+        const date = course.updatedAt ? ` · dados de ${formatDate(course.updatedAt)}` : "";
+        preserved.appendChild(create("li", "", `${uiModel.courseName(course)}${date}`));
+      });
+      details.appendChild(preserved);
+    }
+    const failedWithoutPreserved = view.failedCourses.filter((failure) =>
+      !failure.course || !view.preservedCourses.some((course) => courseKey(course) === failure.courseId)
+    );
+    if (failedWithoutPreserved.length) {
+      const failed = create("ul", "preserved-list");
+      failedWithoutPreserved.forEach((failure) => {
+        const name = failure.course ? uiModel.courseName(failure.course) : "Coleta";
+        failed.appendChild(create("li", "", `${name} · atualização falhou`));
+      });
+      details.appendChild(failed);
+    }
+
+    const visibleChanges = showAllChanges ? view.changes : view.changes.slice(0, 5);
+    if (visibleChanges.length) {
+      const list = create("ul", "bulletin-list");
+      const groupedChanges = new Map();
+      visibleChanges.forEach((item) => {
+        if (!groupedChanges.has(item.course)) groupedChanges.set(item.course, []);
+        groupedChanges.get(item.course).push(item.change);
+      });
+      groupedChanges.forEach((changes, course) => {
+        const item = create("li");
+        const values = create("span", "change-values change-stack");
+        changes.forEach((change) => values.appendChild(create("span", "", `${change.label || "Dado"}: ${changeValue(change.previousValue)} → ${changeValue(change.currentValue)}`)));
+        item.append(create("strong", "", course), values);
+        const button = create("button", "link-button", "Ir à disciplina");
+        button.type = "button";
+        const matchedCourse = (currentData?.courses || []).find((candidate) => uiModel.courseName(candidate) === course);
+        button.dataset.jumpCourse = matchedCourse ? courseKey(matchedCourse) : "";
+        item.appendChild(button);
+        list.appendChild(item);
+      });
+      details.appendChild(list);
+      if (view.changes.length > 5) {
+        const more = create("button", "link-button bulletin-more", showAllChanges ? "Mostrar menos" : `Ver todas as ${view.changes.length} mudanças`);
+        more.type = "button";
+        more.dataset.toggleChanges = "true";
+        details.appendChild(more);
+      }
+    }
+    if (details.childElementCount) bulletin.appendChild(details);
   }
 
-  function renderChanges() {
-    const items = uiModel.collectChanges(currentData?.courses || []);
-    if (!items.length) {
-      elements.changes.replaceChildren(create("p", "empty", "Nenhuma mudança identificada na última atualização."));
+  function rowState(course, view) {
+    const receiptFailed = collectionReceipt?.outcome === "failed" ||
+      (collectionReceipt?.failedCourses || []).some((item) => item.courseId && item.courseId === courseKey(course));
+    const preserved = collectionReceipt?.preservedCourseIds?.includes(courseKey(course)) || view.state === "stale";
+    if (receiptFailed || view.state === "error") {
+      const age = course.updatedAt ? ` · dados de ${formatDate(course.updatedAt)}` : "";
+      return { text: `Atualização falhou${age}`, tone: "danger", className: "has-error" };
+    }
+    if (preserved) return { text: `Dados de ${formatDate(course.updatedAt)}`, tone: "warning", className: "has-exception" };
+    if (view.hasRecentChange) return { text: "Mudança", tone: "change", className: "" };
+    const situation = uiModel.availabilityText(view.situation);
+    if (view.situation?.availability === "available" && !uiModel.isCommonSituation(view.situation)) {
+      return { text: situation, tone: "", className: "" };
+    }
+    return { text: "", tone: "", className: "" };
+  }
+
+  function rowMetric(label, value, primary = false) {
+    const cell = create("span", `row-value${primary ? " primary" : ""}`);
+    cell.append(create("small", "", label), availabilityNode(value));
+    cell.setAttribute("aria-label", `${label}: ${uiModel.availabilityText(value)}`);
+    return cell;
+  }
+
+  function factRow(label, value) {
+    const row = create("div", "fact-row");
+    row.append(create("span", "", label), availabilityNode(value));
+    return row;
+  }
+
+  function semesterByNumber(performance, number) {
+    return (performance?.semesters || []).find((semester) => Number(semester.number) === Number(number)) || {
+      number,
+      label: `${number}º semestre`,
+      assessments: [],
+      result: null
+    };
+  }
+
+  function renderCourseDetail(course, view, detailId) {
+    const detail = create("div", "course-detail");
+    detail.id = detailId;
+    detail.setAttribute("role", "region");
+    detail.setAttribute("aria-label", `Detalhes de ${view.name}`);
+    const inner = create("div", "detail-inner");
+    const state = rowState(course, view);
+    if (state.tone === "warning" || state.tone === "danger") {
+      const message = state.tone === "danger"
+        ? `${state.text}. ${view.stateMessage || "Os dados anteriores foram preservados quando disponíveis."}`
+        : `${state.text}. ${view.stateMessage || "Esta disciplina não foi substituída pela coleta mais recente."}`;
+      inner.appendChild(create("p", "course-notice", message));
+    }
+
+    const performance = view.performance;
+    const focus = focusSemester();
+    const other = focus === 1 ? 2 : 1;
+    const focusedSemester = semesterByNumber(performance, focus);
+    const otherSemester = semesterByNumber(performance, other);
+    const performanceColumn = create("div", "detail-section");
+    performanceColumn.appendChild(create("p", "detail-label", `Avaliações do ${focus}º semestre`));
+    const assessments = create("div", "assessment-list");
+    if (!(focusedSemester.assessments || []).length) {
+      assessments.appendChild(create("p", "empty-state", "Nenhuma avaliação informada para este semestre."));
+    } else {
+      focusedSemester.assessments.forEach((assessment) => {
+        const row = create("div", "assessment-row");
+        row.append(create("span", "", assessment.fullName || assessment.label || "Avaliação"), availabilityNode(assessment));
+        assessments.appendChild(row);
+      });
+    }
+    performanceColumn.appendChild(assessments);
+    const result = create("div", "focus-result");
+    result.appendChild(factRow(`Resultado informado do ${focus}º semestre`, focusedSemester.result));
+    performanceColumn.appendChild(result);
+
+    const factsColumn = create("div", "detail-section");
+    factsColumn.appendChild(create("p", "detail-label", "Referências do SIGAA"));
+    factsColumn.append(
+      factRow(`Resultado informado do ${other}º semestre`, otherSemester.result),
+      factRow("Média anual no SIGAA", view.annualAverage),
+      factRow("Situação no SIGAA", view.situation)
+    );
+    if (view.exam && view.exam.availability !== "not_exposed") {
+      factsColumn.appendChild(factRow("Nota do exame no SIGAA", view.exam));
+    }
+    const attendance = view.attendance || {};
+    const absences = Number.isFinite(attendance.faltas) ? formatNumber(attendance.faltas, 2) : "Ainda não informado";
+    const hasTaught = Number.isFinite(attendance.aulasMinistradas);
+    const hasTotal = Number.isFinite(attendance.aulasTotal);
+    const attendanceText = hasTaught && hasTotal
+      ? `${absences} faltas registradas · ${formatNumber(attendance.aulasMinistradas, 2)} aulas ministradas de ${formatNumber(attendance.aulasTotal, 2)} previstas.`
+      : `${absences} faltas registradas · aulas ministradas ou previstas não disponíveis.`;
+    factsColumn.appendChild(create("p", "attendance-fact", attendanceText));
+    const simulate = create("button", "simulate-button", simulatorCourseId === courseKey(course) ? "Fechar simulação" : "Simular");
+    simulate.type = "button";
+    simulate.dataset.simulateCourse = courseKey(course);
+    factsColumn.appendChild(simulate);
+    inner.append(performanceColumn, factsColumn);
+    detail.appendChild(inner);
+    if (simulatorCourseId === courseKey(course)) detail.appendChild(renderSimulator(course, view));
+    return detail;
+  }
+
+  function settingsKey(course) {
+    return `${selectedYear()}:${courseKey(course)}`;
+  }
+
+  function courseSettings(course) {
+    return simulationSettings.byYearAndCourse[settingsKey(course)] || {
+      composition: "simple",
+      target: 7,
+      weightsBySourceKey: {}
+    };
+  }
+
+  function draftFor(course) {
+    const key = courseKey(course);
+    if (!scenarioDrafts.has(key)) scenarioDrafts.set(key, { values: {}, hypotheticals: [] });
+    return scenarioDrafts.get(key);
+  }
+
+  async function saveCourseSettings(course, patch) {
+    const key = settingsKey(course);
+    simulationSettings = {
+      ...simulationSettings,
+      byYearAndCourse: {
+        ...simulationSettings.byYearAndCourse,
+        [key]: { ...courseSettings(course), ...patch }
+      }
+    };
+    const saved = await storage.saveSimulationSettings(privacyContext, simulationSettings);
+    if (!saved) throw new Error("Não foi possível salvar a configuração da simulação.");
+  }
+
+  function simulatorHeader(course) {
+    const header = create("div", "simulator-header");
+    const copy = create("div");
+    copy.append(create("h3", "", `Simulação · ${uiModel.courseName(course)}`), create("p", "", "Hipóteses não alteram os dados coletados."));
+    const modes = create("div", "simulator-modes");
+    modes.setAttribute("role", "group");
+    modes.setAttribute("aria-label", "Tipo de simulação");
+    [["annual", "Média anual"], ["assessments", "Avaliações"]].forEach(([mode, label]) => {
+      const button = create("button", simulatorMode === mode ? "active" : "", label);
+      button.type = "button";
+      button.dataset.simulatorMode = mode;
+      button.setAttribute("aria-pressed", String(simulatorMode === mode));
+      modes.appendChild(button);
+    });
+    header.append(copy, modes);
+    return header;
+  }
+
+  function parseDecimal(value) {
+    const text = String(value || "").trim();
+    if (!text) return null;
+    const number = Number(text.replace(",", "."));
+    return Number.isFinite(number) ? number : null;
+  }
+
+  function updateAnnualOutput(root, course) {
+    const output = root.querySelector("[data-annual-output]");
+    const first = model.getSemesterResult(course, 1)?.numericValue;
+    const target = parseDecimal(root.querySelector("[data-simulation-target]")?.value);
+    if (first == null) {
+      output.textContent = "O SIGAA ainda não informou o resultado do 1º semestre.";
       return;
     }
-    const list = create("ul", "changes-list");
-    items.slice(0, 12).forEach(({ course, change }) => {
-      const item = create("li");
-      item.append(create("strong", "", `${course}: ${change.label}`), create("span", "", `${change.previousValue || "Não informado"} → ${change.currentValue || "Não informado"}`));
-      list.appendChild(item);
+    if (target == null || target < 0 || target > 10) {
+      output.textContent = "Informe uma meta da simulação entre 0 e 10.";
+      return;
+    }
+    const required = model.calculateRequiredSecondSemester(first, target);
+    output.textContent = required <= 0
+      ? `A meta ${formatNumber(target)} já seria atingida neste cenário com o resultado informado de S1.`
+      : required > 10
+        ? `Para atingir a meta ${formatNumber(target)} neste cenário, S2 precisaria ser ${formatNumber(required)}, acima de 10.`
+        : `Para atingir a meta ${formatNumber(target)} neste cenário, S2 precisaria ser ${formatNumber(required)}.`;
+  }
+
+  function renderAnnualSimulator(course) {
+    const settings = courseSettings(course);
+    const form = create("form", "simulation-form");
+    form.dataset.annualForm = courseKey(course);
+    const grid = create("div", "simulation-grid");
+    const firstLabel = create("label");
+    firstLabel.append(create("span", "", "Resultado informado do 1º semestre"), create("small", "source-tag", "Do SIGAA"));
+    const firstInput = create("input");
+    const first = model.getSemesterResult(course, 1)?.numericValue;
+    firstInput.value = first == null ? "" : formatNumber(first);
+    firstInput.readOnly = true;
+    firstLabel.appendChild(firstInput);
+    const targetLabel = create("label");
+    targetLabel.appendChild(create("span", "", "Meta da simulação"));
+    const targetInput = create("input");
+    targetInput.inputMode = "decimal";
+    targetInput.value = formatNumber(settings.target);
+    targetInput.dataset.simulationTarget = "true";
+    targetLabel.appendChild(targetInput);
+    grid.append(firstLabel, targetLabel);
+    const output = create("output", "simulation-output");
+    output.dataset.annualOutput = "true";
+    form.append(grid, output, create("p", "simulation-note", "Cálculo do InfoSIGAA: S1 × 40% + S2 × 60%. O resultado informado de S1 pode mudar no SIGAA."));
+    queueMicrotask(() => updateAnnualOutput(form, course));
+    return form;
+  }
+
+  function scenarioEntries(course, view) {
+    const semester = semesterByNumber(view.performance, focusSemester());
+    const draft = draftFor(course);
+    const official = (semester.assessments || []).filter((item) => item.availability === "available").map((item) => ({
+      sourceKey: item.sourceKey,
+      label: item.fullName || item.label || "Avaliação",
+      original: item.numericValue,
+      value: Object.prototype.hasOwnProperty.call(draft.values, item.sourceKey) ? draft.values[item.sourceKey] : item.numericValue,
+      hypothetical: Object.prototype.hasOwnProperty.call(draft.values, item.sourceKey)
+    }));
+    return official.concat(draft.hypotheticals.map((item) => ({
+      ...item,
+      value: Object.prototype.hasOwnProperty.call(draft.values, item.sourceKey) ? draft.values[item.sourceKey] : item.value
+    })));
+  }
+
+  function calculateScenario(root) {
+    const output = root.querySelector("[data-scenario-output]");
+    const rows = [...root.querySelectorAll("[data-scenario-row]")];
+    const type = root.querySelector("[data-composition]")?.value || "simple";
+    const target = parseDecimal(root.querySelector("[data-scenario-target]")?.value);
+    const values = rows.map((row) => parseDecimal(row.querySelector("[data-scenario-value]")?.value));
+    const weights = rows.map((row) => parseDecimal(row.querySelector("[data-scenario-weight]")?.value) ?? 1);
+    const blankIndexes = values.map((value, index) => value == null ? index : -1).filter((index) => index >= 0);
+    if (!rows.length) {
+      output.textContent = "Adicione uma avaliação para montar o cenário.";
+      return;
+    }
+    if (target == null || target < 0 || target > 10) {
+      output.textContent = "Informe uma meta da simulação entre 0 e 10.";
+      return;
+    }
+    if (values.some((value) => value != null && (value < 0 || value > 10))) {
+      output.textContent = "Use valores de avaliação entre 0 e 10.";
+      return;
+    }
+    if (type === "weighted" && (!weights.reduce((sum, weight) => sum + weight, 0) || weights.some((weight) => weight < 0))) {
+      output.textContent = "Informe pesos válidos para a média ponderada.";
+      return;
+    }
+    if (blankIndexes.length === 1 && target != null) {
+      const blank = blankIndexes[0];
+      const knownSum = values.reduce((sum, value) => sum + (value ?? 0), 0);
+      const weightedKnown = values.reduce((sum, value, index) => sum + (value ?? 0) * weights[index], 0);
+      const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+      if (type === "weighted" && !weights[blank]) {
+        output.textContent = "Informe um peso maior que zero para a próxima avaliação.";
+        return;
+      }
+      const required = type === "sum"
+        ? target - knownSum
+        : type === "weighted"
+          ? (target * weightTotal - weightedKnown) / weights[blank]
+          : target * values.length - knownSum;
+      output.textContent = `Para atingir a meta ${formatNumber(target)} neste cenário, a próxima avaliação precisaria ser ${formatNumber(required, 2)}.`;
+      return;
+    }
+    if (blankIndexes.length) {
+      output.textContent = "Preencha os valores do cenário para calcular o resultado.";
+      return;
+    }
+    const sum = values.reduce((total, value) => total + value, 0);
+    const result = type === "sum"
+      ? sum
+      : type === "weighted"
+        ? values.reduce((total, value, index) => total + value * weights[index], 0) / weights.reduce((total, weight) => total + weight, 0)
+        : sum / values.length;
+    output.textContent = `Cálculo do InfoSIGAA neste cenário: ${formatNumber(result, 2)}.`;
+  }
+
+  function renderAssessmentSimulator(course, view) {
+    const settings = courseSettings(course);
+    const form = create("form", "simulation-form");
+    form.dataset.scenarioForm = courseKey(course);
+    const controls = create("div", "simulation-grid");
+    const compositionLabel = create("label");
+    compositionLabel.appendChild(create("span", "", "Composição usada neste cenário"));
+    const composition = create("select");
+    composition.dataset.composition = "true";
+    [["simple", "Média simples"], ["weighted", "Média ponderada"], ["sum", "Soma"]].forEach(([value, label]) => composition.appendChild(new Option(label, value)));
+    composition.value = settings.composition;
+    compositionLabel.appendChild(composition);
+    const targetLabel = create("label");
+    targetLabel.appendChild(create("span", "", "Meta da simulação"));
+    const target = create("input");
+    target.inputMode = "decimal";
+    target.value = formatNumber(settings.target);
+    target.dataset.scenarioTarget = "true";
+    targetLabel.appendChild(target);
+    controls.append(compositionLabel, targetLabel);
+    form.appendChild(controls);
+
+    const list = create("div", "scenario-assessments");
+    scenarioEntries(course, view).forEach((entry) => {
+      const row = create("div", "scenario-row");
+      row.dataset.scenarioRow = entry.sourceKey;
+      const name = create("div");
+      name.append(create("strong", "", entry.label), create("div", `source-tag${entry.hypothetical ? " hypothesis" : ""}`, entry.hypothetical ? "Hipótese neste cenário" : "Do SIGAA"));
+      const valueLabel = create("label");
+      valueLabel.appendChild(create("span", "", "Valor"));
+      const input = create("input");
+      input.inputMode = "decimal";
+      input.value = entry.value == null ? "" : String(entry.value).replace(".", ",");
+      input.dataset.scenarioValue = entry.sourceKey;
+      input.dataset.originalValue = entry.original == null ? "" : String(entry.original);
+      valueLabel.appendChild(input);
+      const weightLabel = create("label", "weight-field");
+      weightLabel.hidden = settings.composition !== "weighted";
+      weightLabel.appendChild(create("span", "", "Peso"));
+      const weight = create("input");
+      weight.inputMode = "decimal";
+      weight.value = String(settings.weightsBySourceKey[entry.sourceKey] ?? 1).replace(".", ",");
+      weight.dataset.scenarioWeight = entry.sourceKey;
+      weightLabel.appendChild(weight);
+      row.append(name, valueLabel, weightLabel);
+      list.appendChild(row);
     });
-    elements.changes.replaceChildren(list);
+    form.appendChild(list);
+    const add = create("button", "secondary-button", "Adicionar próxima avaliação");
+    add.type = "button";
+    add.dataset.addHypothetical = courseKey(course);
+    const output = create("output", "simulation-output");
+    output.dataset.scenarioOutput = "true";
+    form.append(add, output, create("p", "simulation-note", `Composição usada neste cenário: ${composition.options[composition.selectedIndex].text.toLocaleLowerCase("pt-BR")}. O InfoSIGAA não obteve essa fórmula do SIGAA.`));
+    queueMicrotask(() => calculateScenario(form));
+    return form;
   }
 
-  function valueText(value) {
-    if (typeof value === "string") return value || "Não informado";
-    return value?.availability === "available" ? value.value : "Não informado";
-  }
-
-  function renderSemester(semester) {
-    const section = create("section", "academic-section");
-    section.appendChild(create("h3", "", semester.label));
-    const assessments = create("div", "assessments");
-    if (!semester.assessments.length) assessments.appendChild(create("p", "empty", "Nenhuma avaliação informada."));
-    semester.assessments.forEach((assessment) => {
-      const row = create("div", "assessment");
-      row.append(create("span", "", assessment.fullName || assessment.label), create("strong", "", valueText(assessment)));
-      assessments.appendChild(row);
-    });
-    const result = create("div", "academic-result");
-    result.append(create("span", "", `Resultado do ${semester.number}º semestre`), create("strong", "", valueText(semester.result)));
-    section.append(assessments, result);
-    return section;
-  }
-
-  function stat(label, value) {
-    const item = create("span", "stat");
-    item.append(create("span", "", label), create("strong", "", value || "—"));
-    return item;
+  function renderSimulator(course, view) {
+    const simulator = create("section", "simulator");
+    simulator.dataset.simulator = courseKey(course);
+    simulator.appendChild(simulatorHeader(course));
+    const body = create("div", "simulator-body");
+    body.appendChild(simulatorMode === "annual" ? renderAnnualSimulator(course) : renderAssessmentSimulator(course, view));
+    simulator.appendChild(body);
+    return simulator;
   }
 
   function renderCourses() {
+    const courses = currentData?.courses || [];
+    const filtered = uiModel.filterCourses(courses, { query: searchQuery });
+    elements["course-count"].textContent = filtered.length === courses.length
+      ? `${courses.length} ${courses.length === 1 ? "disciplina" : "disciplinas"}`
+      : `${filtered.length} de ${courses.length}`;
+    elements["focus-column-label"].textContent = `Resultado S${focusSemester()}`;
     const fragment = document.createDocumentFragment();
-    (currentData?.courses || []).forEach((course) => {
-      const focus = focusSemester();
-      const view = uiModel.getCourseView(course, focus);
-      const performance = view.performance;
-      const focusResult = view.focusResult;
-      const details = create("details", "course-card");
-      const summary = create("summary");
-      const title = create("div", "course-title");
-      title.append(
-        create("h3", "", view.name),
-        create("p", "", view.teachers.join(" e ") || (view.state === "stale" ? "Dados anteriores preservados" : ""))
+    filtered.forEach((course, index) => {
+      const id = courseKey(course);
+      const view = uiModel.getCourseView(course, focusSemester());
+      const state = rowState(course, view);
+      const item = create("article", `course-item ${state.className}`.trim());
+      item.dataset.courseId = id;
+      const detailId = `course-detail-${index}`;
+      const row = create("button", "course-row");
+      row.type = "button";
+      row.dataset.toggleCourse = id;
+      row.setAttribute("aria-expanded", String(expandedCourseId === id));
+      row.setAttribute("aria-controls", detailId);
+      const name = create("span", "course-name");
+      name.append(create("strong", "", view.name));
+      if (course.code) name.appendChild(create("span", "course-code", String(course.code)));
+      row.append(
+        name,
+        rowMetric(`Resultado S${focusSemester()}`, view.focusResult, true),
+        rowMetric("Média anual no SIGAA", view.annualAverage),
+        rowMetric("Faltas no SIGAA", Number.isFinite(view.attendance?.faltas) ? formatNumber(view.attendance.faltas, 2) : null),
+        create("span", `row-state ${state.tone}`.trim(), state.text)
       );
-      const stats = create("div", "course-stats");
-      if (focus) stats.appendChild(stat(`${focus}º semestre`, valueText(focusResult)));
-      stats.appendChild(stat("Média anual", valueText(performance.annual?.average)));
-      const attendance = view.attendance;
-      stats.appendChild(stat("Frequência", attendanceValue(attendance?.presencaAtual, "%")));
-      stats.appendChild(stat("Faltas", attendanceValue(attendance?.faltas)));
-      stats.appendChild(stat("Situação", valueText(performance.annual?.situation)));
-      summary.append(title, stats);
-
-      const body = create("div", "course-body");
-      const semesters = create("div", "semester-grid");
-      (performance.semesters || []).forEach((semester) => semesters.appendChild(renderSemester(semester)));
-      body.appendChild(semesters);
-      const annual = create("div", "annual-row");
-      annual.append(
-        stat("Média anual", valueText(performance.annual?.average)),
-        stat("Resultado no SIGAA", valueText(performance.annual?.result)),
-        stat("Situação no SIGAA", valueText(performance.annual?.situation))
-      );
-      body.appendChild(annual);
-      if (performance.exam) body.appendChild(stat("Exame", valueText(performance.exam)));
-      if (performance.unclassified?.length) {
-        const other = create("section", "academic-section");
-        other.appendChild(create("h3", "", "Outros dados do SIGAA"));
-        performance.unclassified.forEach((item) => other.appendChild(stat(item.label || "Campo", valueText(item))));
-        body.appendChild(other);
-      }
-      if (course.refreshError) body.appendChild(create("p", "empty", `Não foi possível atualizar esta disciplina: ${course.refreshError}`));
-      details.append(summary, body);
-      fragment.appendChild(details);
+      const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      chevron.setAttribute("viewBox", "0 0 24 24");
+      chevron.setAttribute("aria-hidden", "true");
+      chevron.setAttribute("class", "chevron");
+      chevron.innerHTML = '<path fill="currentColor" d="m7.4 8.6 4.6 4.6 4.6-4.6L18 10l-6 6-6-6 1.4-1.4Z"/>';
+      row.appendChild(chevron);
+      item.appendChild(row);
+      if (expandedCourseId === id) item.appendChild(renderCourseDetail(course, view, detailId));
+      fragment.appendChild(item);
     });
     elements.courses.replaceChildren(fragment);
-    if (!currentData?.courses?.length) elements.courses.appendChild(create("p", "empty", "Nenhuma disciplina disponível."));
-  }
-
-  function parseList(value) {
-    return String(value || "").split(/[;\n]/).map((item) => Number(item.trim().replace(",", "."))).filter(Number.isFinite);
-  }
-
-  function renderSimulatorCourses() {
-    const selected = elements["simulator-course"].value;
-    const options = (currentData?.courses || []).map((course, index) => new Option(courseName(course), String(index)));
-    elements["simulator-course"].replaceChildren(...options);
-    if (options.length) elements["simulator-course"].value = selected && Number(selected) < options.length ? selected : "0";
-    updateAnnualSimulator();
-  }
-
-  function updateAnnualSimulator() {
-    const course = currentData?.courses?.[Number(elements["simulator-course"].value)];
-    const first = model.getSemesterResult(course, 1)?.numericValue;
-    const secondText = elements["simulator-s2"].value.trim();
-    const targetText = elements["simulator-target"].value.trim();
-    const secondInput = secondText ? Number(secondText.replace(",", ".")) : null;
-    const target = targetText ? Number(targetText.replace(",", ".")) : 7;
-    elements["simulator-s1"].value = first == null ? "" : formatNumber(first);
-    if (first == null) {
-      elements["simulator-output"].textContent = "O SIGAA não informou o resultado do 1º semestre.";
-      return;
+    if (!courses.length) {
+      const empty = create("div", "empty-state");
+      empty.append(create("strong", "", "Nenhuma disciplina disponível"), create("span", "", "Atualize os dados depois de entrar no SIGAA."));
+      elements.courses.appendChild(empty);
+    } else if (!filtered.length) {
+      const empty = create("div", "empty-state");
+      empty.append(create("strong", "", "Nenhuma disciplina encontrada"), create("span", "", "Tente outro nome ou código."));
+      elements.courses.appendChild(empty);
     }
-    if (!Number.isFinite(target) || target < 0 || target > 10) {
-      elements["simulator-output"].textContent = "Informe uma meta anual entre 0 e 10.";
-      return;
-    }
-    if (secondInput != null && (!Number.isFinite(secondInput) || secondInput < 0 || secondInput > 10)) {
-      elements["simulator-output"].textContent = "Informe um resultado projetado do 2º semestre entre 0 e 10.";
-      return;
-    }
-    const required = model.calculateRequiredSecondSemester(first, Number.isFinite(target) ? target : 7);
-    const parts = required <= 0
-      ? ["A projeção 40%/60% já atinge a meta informada."]
-      : required > 10
-        ? [`A meta é inalcançável apenas pelo 2º semestre: seria necessário ${formatNumber(required)}.`]
-        : [`Resultado necessário no 2º semestre: ${formatNumber(required)}.`];
-    if (secondInput != null && Number.isFinite(secondInput)) parts.push(`Média anual projetada: ${formatNumber(model.calculateAnnual(first, secondInput))}.`);
-    elements["simulator-output"].textContent = parts.join(" ");
-  }
-
-  function updateCustomScenario() {
-    const values = parseList(elements["scenario-values"].value);
-    const type = elements["scenario-type"].value;
-    elements["weights-label"].hidden = type !== "weighted";
-    if (!values.length) {
-      elements["scenario-output"].textContent = "Informe os valores.";
-      return;
-    }
-    let result = null;
-    if (type === "sum") result = values.reduce((sum, value) => sum + value, 0);
-    if (type === "simple") result = values.reduce((sum, value) => sum + value, 0) / values.length;
-    if (type === "weighted") {
-      const weights = parseList(elements["scenario-weights"].value);
-      if (weights.length !== values.length || !weights.reduce((sum, value) => sum + value, 0)) {
-        elements["scenario-output"].textContent = "Informe um peso para cada valor.";
-        return;
-      }
-      result = values.reduce((sum, value, index) => sum + value * weights[index], 0) / weights.reduce((sum, value) => sum + value, 0);
-    }
-    elements["scenario-output"].textContent = `Resultado do cenário: ${formatNumber(result, 2)}.`;
-  }
-
-  async function saveSemesterFocus() {
-    const year = selectedYear();
-    uiPreferences = await storage.setSemesterFocus(year, focusSemester());
-    renderAll();
   }
 
   function renderAll() {
-    elements["last-updated"].textContent = formatUpdated(currentData?.updatedAt);
-    const focus = uiModel.semesterFocus(uiPreferences, selectedYear());
-    elements["semester-focus"].value = String(focus || "");
-    renderMetrics(); renderAttendance(); renderChanges(); renderCourses(); renderSimulatorCourses();
+    const focus = uiModel.resolveSemesterFocus(uiPreferences, selectedYear(), currentData?.courses || []);
+    elements["semester-focus"].value = String(focus);
+    const attemptAt = collectionReceipt?.attemptedAt || currentData?.updatedAt;
+    const formattedAttempt = formatDateTime(attemptAt);
+    elements["last-attempt"].textContent = formattedAttempt
+      ? `${collectionReceipt ? "Tentativa" : "Dados"} em ${formattedAttempt}`
+      : "Nenhuma coleta";
+    renderBulletin();
+    renderCourses();
     if (currentData?.needsAcademicModelRefresh) setStatus("Atualize os dados para organizar avaliações e resultados semestrais.", "warning");
   }
 
   async function loadData() {
-    [currentData, uiPreferences] = await Promise.all([
+    [currentData, uiPreferences, collectionReceipt, simulationSettings] = await Promise.all([
       storage.loadData(privacyContext),
-      storage.getUiPreferences()
+      storage.getUiPreferences(),
+      storage.loadCollectionReceipt(privacyContext),
+      storage.loadSimulationSettings(privacyContext)
     ]);
     renderAll();
-    if (!currentData) setStatus("Entre no SIGAA e clique em Atualizar.");
   }
 
   async function syncRefresh() {
-    const status = await chrome.runtime.sendMessage({ type: "getRefreshStatus", consumer: "dashboard" });
-    elements.refresh.disabled = Boolean(status?.running);
-    elements["cancel-refresh"].hidden = !status?.running;
-    if (status?.running) {
-      const progress = status.totalCourses ? `${status.completedCourses} de ${status.totalCourses}` : "";
-      setStatus([status.currentCourseName || "Atualizando dados", progress].filter(Boolean).join(" · "));
+    const refreshStatus = await chrome.runtime.sendMessage({ type: "getRefreshStatus", consumer: "dashboard" });
+    elements.refresh.disabled = Boolean(refreshStatus?.running);
+    elements["cancel-refresh"].hidden = !refreshStatus?.running;
+    if (refreshStatus?.running) {
+      const progress = refreshStatus.totalCourses ? `${refreshStatus.completedCourses} de ${refreshStatus.totalCourses}` : "";
+      setStatus([refreshStatus.currentCourseName || "Atualizando dados", progress].filter(Boolean).join(" · "));
       return;
     }
-    clearInterval(refreshTimer); refreshTimer = null;
+    clearInterval(refreshTimer);
+    refreshTimer = null;
     await loadData();
-    if (status?.response?.error) {
-      setStatus(status.response.error, "warning");
-    } else if (status?.response?.data && !status.response.data.ok) {
-      setStatus(status.response.data.message || "Não foi possível atualizar os dados.", "warning");
+    if (refreshStatus?.response?.error) {
+      setStatus(refreshStatus.response.error, "warning");
+    } else if (refreshStatus?.response?.data && !refreshStatus.response.data.ok) {
+      setStatus(refreshStatus.response.data.message || "Não foi possível atualizar os dados.", "warning");
+    } else if (!currentData) {
+      setStatus("Entre no SIGAA e clique em Atualizar.");
+    } else {
+      setStatus();
     }
-    if (status?.response) {
-      chrome.runtime.sendMessage({ type: "acknowledgeRefreshResult", consumer: "dashboard" }).catch(() => {});
-    }
+    if (refreshStatus?.response) chrome.runtime.sendMessage({ type: "acknowledgeRefreshResult", consumer: "dashboard" }).catch(() => {});
   }
 
   function startPolling() {
@@ -307,23 +599,157 @@
     syncRefresh().catch(() => {});
   }
 
+  async function jumpToCourse(id) {
+    if (!id) return;
+    searchQuery = "";
+    elements["course-search"].value = "";
+    expandedCourseId = id;
+    simulatorCourseId = "";
+    renderCourses();
+    requestAnimationFrame(() => {
+      const item = [...elements.courses.querySelectorAll(".course-item")].find((node) => node.dataset.courseId === id);
+      const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      item?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+      item?.querySelector(".course-row")?.focus({ preventScroll: true });
+    });
+  }
+
+  function focusRenderedCourse(id, selector = ".course-row") {
+    requestAnimationFrame(() => {
+      const item = [...elements.courses.querySelectorAll(".course-item")].find((node) => node.dataset.courseId === id);
+      item?.querySelector(selector)?.focus({ preventScroll: true });
+    });
+  }
+
+  elements["collection-bulletin"].addEventListener("click", (event) => {
+    const jump = event.target.closest("[data-jump-course]");
+    if (jump) jumpToCourse(jump.dataset.jumpCourse);
+    if (event.target.closest("[data-toggle-changes]")) {
+      showAllChanges = !showAllChanges;
+      renderBulletin();
+    }
+  });
+
+  elements.courses.addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-toggle-course]");
+    if (toggle) {
+      const id = toggle.dataset.toggleCourse;
+      if (expandedCourseId === id) {
+        expandedCourseId = "";
+        simulatorCourseId = "";
+        scenarioDrafts.delete(id);
+      } else {
+        expandedCourseId = id;
+        simulatorCourseId = "";
+      }
+      renderCourses();
+      focusRenderedCourse(id);
+      return;
+    }
+    const simulate = event.target.closest("[data-simulate-course]");
+    if (simulate) {
+      simulatorCourseId = simulatorCourseId === simulate.dataset.simulateCourse ? "" : simulate.dataset.simulateCourse;
+      simulatorMode = "annual";
+      renderCourses();
+      focusRenderedCourse(simulate.dataset.simulateCourse, "[data-simulate-course]");
+      return;
+    }
+    const mode = event.target.closest("[data-simulator-mode]");
+    if (mode) {
+      simulatorMode = mode.dataset.simulatorMode;
+      renderCourses();
+      focusRenderedCourse(simulatorCourseId, `[data-simulator-mode="${simulatorMode}"]`);
+      return;
+    }
+    const add = event.target.closest("[data-add-hypothetical]");
+    if (add) {
+      const course = getCourse(add.dataset.addHypothetical);
+      const draft = draftFor(course);
+      const index = draft.hypotheticals.length + 1;
+      draft.hypotheticals.push({ sourceKey: `hypothetical:${index}`, label: index === 1 ? "Próxima avaliação" : `Avaliação hipotética ${index}`, original: null, value: null, hypothetical: true });
+      renderCourses();
+      focusRenderedCourse(add.dataset.addHypothetical, "[data-add-hypothetical]");
+    }
+  });
+
+  elements.courses.addEventListener("input", (event) => {
+    const simulator = event.target.closest("[data-simulator]");
+    if (!simulator) return;
+    const course = getCourse(simulator.dataset.simulator);
+    if (event.target.matches("[data-simulation-target]")) {
+      const value = parseDecimal(event.target.value);
+      if (value != null && value >= 0 && value <= 10) saveCourseSettings(course, { target: value }).catch((error) => setStatus(error.message, "warning"));
+      updateAnnualOutput(simulator, course);
+      return;
+    }
+    if (event.target.matches("[data-scenario-target]")) {
+      const value = parseDecimal(event.target.value);
+      if (value != null && value >= 0 && value <= 10) saveCourseSettings(course, { target: value }).catch((error) => setStatus(error.message, "warning"));
+      calculateScenario(simulator);
+      return;
+    }
+    if (event.target.matches("[data-scenario-value]")) {
+      const draft = draftFor(course);
+      const sourceKey = event.target.dataset.scenarioValue;
+      const value = parseDecimal(event.target.value);
+      const original = parseDecimal(event.target.dataset.originalValue);
+      const isHypothetical = sourceKey.startsWith("hypothetical:");
+      if (!isHypothetical && value === original) delete draft.values[sourceKey];
+      else draft.values[sourceKey] = value;
+      const tag = event.target.closest("[data-scenario-row]")?.querySelector(".source-tag");
+      if (tag) {
+        const hypothetical = isHypothetical || Object.prototype.hasOwnProperty.call(draft.values, sourceKey);
+        tag.textContent = hypothetical ? "Hipótese neste cenário" : "Do SIGAA";
+        tag.classList.toggle("hypothesis", hypothetical);
+      }
+      calculateScenario(simulator);
+      return;
+    }
+    if (event.target.matches("[data-scenario-weight]")) {
+      const settings = courseSettings(course);
+      const weightsBySourceKey = { ...settings.weightsBySourceKey, [event.target.dataset.scenarioWeight]: parseDecimal(event.target.value) ?? 0 };
+      saveCourseSettings(course, { weightsBySourceKey }).catch((error) => setStatus(error.message, "warning"));
+      calculateScenario(simulator);
+    }
+  });
+
+  elements.courses.addEventListener("change", (event) => {
+    if (!event.target.matches("[data-composition]")) return;
+    const simulator = event.target.closest("[data-simulator]");
+    const course = getCourse(simulator.dataset.simulator);
+    saveCourseSettings(course, { composition: event.target.value })
+      .then(renderCourses)
+      .catch((error) => setStatus(error.message, "warning"));
+  });
+
+  elements["course-search"].addEventListener("input", (event) => {
+    searchQuery = event.target.value || "";
+    renderCourses();
+  });
+
+  elements["semester-focus"].addEventListener("change", () => {
+    storage.setSemesterFocus(selectedYear(), focusSemester()).then((preferences) => {
+      uiPreferences = preferences;
+      simulatorCourseId = "";
+      scenarioDrafts.clear();
+      renderAll();
+    }).catch(() => setStatus("Não foi possível salvar o semestre em foco.", "warning"));
+  });
+
   elements.refresh.addEventListener("click", () => {
     elements.refresh.disabled = true;
-    chrome.runtime.sendMessage({ type: "startRefresh" }).catch((error) => setStatus(error.message, "warning"));
+    chrome.runtime.sendMessage({ type: "startRefresh", scope: "all" }).catch((error) => setStatus(error.message, "warning"));
     startPolling();
   });
   elements["cancel-refresh"].addEventListener("click", () => chrome.runtime.sendMessage({ type: "cancelRefresh" }).catch(() => {}));
   elements["open-sigaa"].addEventListener("click", () => chrome.tabs.create({ url: PORTAL_URL }));
-  elements["semester-focus"].addEventListener("change", () => saveSemesterFocus().catch(() => setStatus("Não foi possível salvar o semestre em foco.", "warning")));
-  [elements["simulator-course"], elements["simulator-s2"], elements["simulator-target"]].forEach((element) => element.addEventListener("input", updateAnnualSimulator));
-  [elements["scenario-type"], elements["scenario-values"], elements["scenario-weights"]].forEach((element) => element.addEventListener("input", updateCustomScenario));
-  document.getElementById("annual-simulator").addEventListener("submit", (event) => event.preventDefault());
-  document.getElementById("custom-scenario").addEventListener("submit", (event) => event.preventDefault());
 
   chrome.storage?.onChanged?.addListener((changes, areaName) => {
-    if (areaName !== "local" || !changes[storage.UI_PREFERENCES_KEY]) return;
-    uiPreferences = storage.normalizeUiPreferences(changes[storage.UI_PREFERENCES_KEY].newValue);
-    renderAll();
+    const relevant = changes[storage.UI_PREFERENCES_KEY] ||
+      changes[storage.COLLECTION_RECEIPT_KEY] ||
+      Object.keys(changes).some((key) => key.startsWith(storage.SESSION_COLLECTION_RECEIPT_PREFIX));
+    if (!relevant || !["local", "session"].includes(areaName)) return;
+    loadData().catch(() => {});
   });
 
   chrome.runtime.onMessage?.addListener((message) => {

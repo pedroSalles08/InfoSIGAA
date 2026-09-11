@@ -111,18 +111,19 @@ Arquivos: `dashboard.html`, `dashboard.css`, `dashboard.js`.
 
 Ordem:
 
-1. cabeçalho com atualização, privacidade e semestre em foco;
-2. resumo acadêmico;
-3. resumo de frequência e margem estimada por disciplina;
-4. mudanças da última atualização;
-5. disciplinas;
-6. projeção anual e cenário configurado pelo aluno.
+1. cabeçalho com atualização e privacidade;
+2. boletim contextual da coleta, incluindo integridade, falhas, dados preservados e mudanças;
+3. lista comparativa pesquisável de disciplinas;
+4. expansão de uma disciplina por vez;
+5. simuladores contextuais dentro da disciplina expandida.
 
-O semestre em foco pode ser anual, 1º ou 2º semestre e é salvo por ano em uma preferência separada do snapshot acadêmico. Popup e dashboard compartilham essa preferência. Cada disciplina separa avaliações, resultados semestrais, média anual, exame e campos não classificados.
+O semestre em foco pode ser o 1º ou o 2º e é salvo por ano em uma preferência separada do snapshot acadêmico. Sem escolha manual, S2 é usado quando possui resultado ou avaliação; caso contrário, S1. Popup e dashboard compartilham essa preferência. A média anual permanece visível como informação secundária e não é tratada como período.
+
+O comprovante da última coleta é salvo separadamente do snapshot. Ele identifica coleta completa, parcial, de disciplina única, falha ou cancelada, sem substituir dados acadêmicos válidos. Configurações de simulação persistem por ano e disciplina conforme o modo de privacidade; notas hipotéticas e resultados calculados não persistem.
 
 ### Popup
 
-O popup é uma consulta rápida autossuficiente. Ele mostra resumo numérico, busca, filtros, período em foco, todas as disciplinas na ordem do SIGAA e um card por disciplina. Os cards começam recolhidos, somente um pode ser expandido por vez e exibem notas, mudanças inline, valores anteriores, frequência, faltas, situação, exame e estados de erro ou dados preservados. Busca, filtro e expansão são temporários; apenas o período é persistido e sincronizado com o dashboard.
+O popup é uma consulta rápida autossuficiente. Ele mostra resumo numérico, busca, filtros, período em foco, todas as disciplinas na ordem do SIGAA e um card por disciplina. Os cards começam recolhidos, somente um pode ser expandido por vez e exibem notas, mudanças inline, valores anteriores, frequência, faltas, situação, exame e estados de erro ou dados preservados. Docentes e o resultado anual genérico não são exibidos. Busca, filtro e expansão são temporários; apenas o período é persistido e sincronizado com o dashboard.
 
 ### Design e texto
 
@@ -143,7 +144,7 @@ O popup é uma consulta rápida autossuficiente. Ele mostra resumo numérico, bu
 - `src/ui-format.js`: formatação compartilhada de números e datas.
 - `src/ui-model.js`: view-model compartilhado de disciplinas, filtros, métricas e período em foco.
 - `src/sigaa-parser.js`: páginas JSF, avaliações, resultados, resumo e totais de frequência.
-- `src/sigaa-fetcher.js`: navegação autenticada, progresso e coleta de notas por disciplina.
+- `src/sigaa-fetcher.js`: navegação autenticada, progresso e coleta de notas por disciplina, sem abrir o atestado de matrícula.
 - `src/snapshot.js`: mesclagem e comparação semântica.
 - `src/privacy-storage.js`: armazenamento v4, migração, modo de privacidade e identidade.
 - `src/background.js`: coordenação, seleção de aba, bloqueio, cancelamento, timeout e dashboard.

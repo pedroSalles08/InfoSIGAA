@@ -79,7 +79,24 @@ const sampleData = {
 
 const mock = `<script>
   const previewData = ${JSON.stringify(sampleData)};
-  const values = { "infosigaa:privacy:v1": { deviceMode: "personal", onboardingVersion: 1 }, "sigaa-grade-monitor:data:v4": previewData };
+  const values = {
+    "infosigaa:privacy:v1": { deviceMode: "personal", onboardingVersion: 1 },
+    "sigaa-grade-monitor:data:v4": previewData,
+    "infosigaa:ui-preferences:v1": { semesterFocusByYear: { 2026: 2 } },
+    "infosigaa:collection-receipt:v1": {
+      schemaVersion: 1,
+      attemptedAt: previewData.updatedAt,
+      finishedAt: previewData.updatedAt,
+      outcome: "complete",
+      scope: "all",
+      snapshotAt: previewData.updatedAt,
+      comparisonBaseAt: "2026-08-20T17:20:00.000Z",
+      updatedCourseIds: previewData.courses.map((course) => course.courseId),
+      preservedCourseIds: [],
+      comparableCourseIds: previewData.courses.map((course) => course.courseId),
+      failedCourses: []
+    }
+  };
   const area = {
     get(keys, callback) { const result = {}; (Array.isArray(keys) ? keys : Object.keys(values)).forEach((key) => { if (key in values) result[key] = values[key]; }); callback(result); },
     set(next, callback) { Object.assign(values, next); callback && callback(); },

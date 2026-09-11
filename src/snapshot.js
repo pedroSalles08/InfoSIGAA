@@ -80,14 +80,16 @@
     const changes = [];
     let courseChangeStatus = "unchanged";
     const recordLegacyChanges = !course.performance || !previousCourse.performance;
-    function annotateAcademicValue(value) {
+    function annotateAcademicValue(value, trackChange = true) {
       if (!value?.sourceKey) {
         return value;
       }
 
       const previousValue = previousGrades.get(`Academic:${value.sourceKey}`);
       const currentValue = normalizeGradeValue(value.value || value.rawValue || "");
-      const changeType = previousValue == null ? "" : getGradeChangeType(previousValue, currentValue);
+      const changeType = trackChange && previousValue != null
+        ? getGradeChangeType(previousValue, currentValue)
+        : "";
 
       if (changeType) {
         changes.push({
@@ -122,7 +124,8 @@
         const currentValue = normalizeGradeValue(grade.value || grade.valor || "");
         const changeType = getGradeChangeType(previousValue, currentValue);
 
-        if (changeType && recordLegacyChanges) {
+        const periodKey = normalizeIdentityText(period.name);
+        if (changeType && recordLegacyChanges && periodKey.includes("semestre")) {
           changes.push({
             type: changeType,
             field: key,
@@ -159,21 +162,41 @@
       }
     });
 
+    const previousAbsences = previousGrades.get("Resumo:faltas");
+    const currentAbsences = normalizeGradeValue(summary.faltas);
+    const absenceChangeType = previousAbsences == null
+      ? ""
+      : getGradeChangeType(previousAbsences, currentAbsences);
+    if (absenceChangeType) {
+      changes.push({
+        type: absenceChangeType,
+        field: "summary:faltas",
+        period: "",
+        label: "Faltas no SIGAA",
+        previousValue: normalizeGradeValue(previousAbsences),
+        currentValue: currentAbsences,
+        detectedAt
+      });
+      if (absenceChangeType === "changed" || courseChangeStatus === "unchanged") {
+        courseChangeStatus = absenceChangeType;
+      }
+    }
+
     const performance = course.performance ? {
       ...course.performance,
       semesters: (course.performance.semesters || []).map((semester) => ({
         ...semester,
-        assessments: (semester.assessments || []).map(annotateAcademicValue),
-        result: annotateAcademicValue(semester.result)
+        assessments: (semester.assessments || []).map((value) => annotateAcademicValue(value, true)),
+        result: annotateAcademicValue(semester.result, true)
       })),
       annual: {
         ...(course.performance.annual || {}),
-        average: annotateAcademicValue(course.performance.annual?.average),
-        result: annotateAcademicValue(course.performance.annual?.result),
-        situation: annotateAcademicValue(course.performance.annual?.situation)
+        average: annotateAcademicValue(course.performance.annual?.average, true),
+        result: annotateAcademicValue(course.performance.annual?.result, false),
+        situation: annotateAcademicValue(course.performance.annual?.situation, true)
       },
-      exam: annotateAcademicValue(course.performance.exam),
-      unclassified: (course.performance.unclassified || []).map(annotateAcademicValue)
+      exam: annotateAcademicValue(course.performance.exam, false),
+      unclassified: (course.performance.unclassified || []).map((value) => annotateAcademicValue(value, false))
     } : course.performance;
 
     return {
@@ -263,16 +286,19 @@
     const hasPreviousSnapshot = Boolean(previousData?.ok && Array.isArray(previousData.courses));
     const previousCourses = hasPreviousSnapshot ? previousData.courses : [];
     const matchIndex = findCourseIndex(previousCourses, currentCourse);
-    const courses = [...previousCourses];
+    const courses = previousCourses.map((course) => ({
+      ...course,
+      changes: [],
+      changeStatus: "unchanged",
+      recentChangeStatus: "unchanged",
+      recentChangedAt: ""
+    }));
 
     if (matchIndex >= 0) {
       const previousCourse = previousCourses[matchIndex];
       const stableCurrentCourse = {
         ...currentCourse,
-        courseId: previousCourse.courseId || currentCourse.courseId,
-        ...(!Array.isArray(currentCourse.teachers) && Array.isArray(previousCourse.teachers)
-          ? { teachers: previousCourse.teachers }
-          : {})
+        courseId: previousCourse.courseId || currentCourse.courseId
       };
       courses[matchIndex] = annotateCourseChanges(stableCurrentCourse, previousCourse, detectedAt);
     } else {

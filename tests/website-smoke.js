@@ -4,8 +4,8 @@ const path = require("path");
 
 const root = path.resolve(__dirname, "..");
 const websiteRoot = path.join(root, "website");
-const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const supportEmail = ["infosigaa", "protonmail.com"].join("@");
+const chromeWebStoreUrl = "https://chromewebstore.google.com/detail/infosigaa/iibkcihmhmpfekobobbnjjkeigojkckn";
 const pages = [
   { name: "início", file: "index.html" },
   { name: "instalação", file: path.join("instalacao", "index.html") },
@@ -68,6 +68,7 @@ pages.forEach(({ name, file }) => {
   assert.match(html, /<footer class="site-footer">/, `${name}: rodapé ausente.`);
   assert.match(html, /data-nav-toggle/, `${name}: controle do menu ausente.`);
   assert.match(html, /aria-current="page"/, `${name}: página atual não identificada.`);
+  assert.ok(html.includes(`class="nav-cta" href="${chromeWebStoreUrl}"`), `${name}: CTA do cabeçalho deve levar à Chrome Web Store.`);
   assert.ok(html.includes(supportEmail), `${name}: e-mail de suporte ausente.`);
   assert.doesNotMatch(html, /(?:href|src)="\//, `${name}: caminho absoluto quebra GitHub Pages em subdiretório.`);
   assert.doesNotMatch(html, /<script[^>]+src="https?:\/\//i, `${name}: scripts externos não são permitidos.`);
@@ -107,33 +108,14 @@ assert.match(favicon, /fill="inherit"/, "A marca deve herdar a cor adaptável do
 assert.doesNotMatch(favicon, /<rect\b/i, "O favicon deve permanecer com fundo transparente.");
 
 assert.match(home, /Demonstração com dados fictícios/, "A prévia deve declarar que usa dados fictícios.");
-assert.doesNotMatch(home, /data-chrome-download/, "A página inicial não deve apresentar um download indireto como se fosse imediato.");
-assert.match(home, />\s*Ver instalação\s*</, "A página inicial deve levar primeiro ao guia de instalação.");
-assert.match(installation, /chrome:\/\/extensions/, "A instalação deve indicar a página de extensões.");
-assert.match(installation, /Carregar sem compactação/, "A instalação deve explicar o carregamento local.");
-assert.match(installation, new RegExp(`Versão ${manifest.version.replace(/\./g, "\\.")}`), "A versão exibida deve corresponder ao manifest.json.");
-assert.match(installation, /Compatibilidade atual: Google Chrome/, "A compatibilidade atual deve ficar explícita.");
-assert.match(installation, /não recebem atualizações automáticas/i, "A instalação deve explicar que atualizações são manuais.");
-assert.match(installation, /pasta permanente/i, "A instalação deve orientar a manter um caminho estável.");
-assert.match(installation, /Requisitos de instalação/, "A seção deve identificar os requisitos de instalação.");
-assert.match(installation, /O que você precisa para instalar/, "O título da seção de requisitos deve ser claro.");
-assert.match(installation, /<span aria-hidden="true">01<\/span>[\s\S]*<span aria-hidden="true">02<\/span>[\s\S]*<span aria-hidden="true">03<\/span>/, "Os requisitos devem usar marcadores numéricos sequenciais.");
-assert.doesNotMatch(installation, /<span aria-hidden="true">✓<\/span>/, "Os requisitos não devem parecer previamente validados.");
-assert.match(installation, /<section id="primeiro-uso">[\s\S]*Primeiro uso[\s\S]*Atualize a extensão pela primeira vez/, "A seção de primeiro uso deve ter títulos claros.");
-assert.match(installation, /notice notice-neutral[^>]*><strong>A extensão não recebe sua senha<\/strong>/, "O aviso sobre senha deve usar apresentação neutra.");
-assert.doesNotMatch(installation, /Sua senha não passa pela extensão|notice notice-ok/, "O aviso sobre senha não deve parecer uma confirmação de sucesso.");
-assert.match(installation, /Edge, Brave e Opera/, "A instalação deve diferenciar compatibilidade provável de suporte oficial.");
-assert.match(installation, /Firefox não é compatível com o pacote atual/, "A limitação atual do Firefox deve ficar explícita.");
-assert.doesNotMatch(installation, /Não selecione a pasta <code>website<\/code>/, "O usuário não deve receber instruções baseadas no repositório completo.");
-assert.doesNotMatch(installation, /Baixe somente o pacote preparado|Source code|asset versionado|Release oficial/, "O guia não deve destacar termos técnicos de distribuição.");
-assert.match(installation, />Notas da versão<\/a><span aria-hidden="true">·<\/span><a [^>]+>Verificar integridade<\/a>/, "Os links técnicos devem permanecer em uma linha discreta.");
-
-const releaseAssetPattern = new RegExp(
-  `href="https://github\\.com/[^/]+/[^/]+/releases/download/v${manifest.version.replace(/\./g, "\\.")}/InfoSIGAA-Chrome-v${manifest.version.replace(/\./g, "\\.")}\\.zip"`
-);
-const hasReleaseAsset = releaseAssetPattern.test(installation);
-const hasPendingRelease = /data-download-status="pending"/.test(installation) && /Aguardando primeira Release/.test(installation);
-assert.ok(hasReleaseAsset || hasPendingRelease, "A página deve ter um asset versionado real ou declarar honestamente que a Release está pendente.");
+assert.ok(home.includes(chromeWebStoreUrl), "A página inicial deve oferecer instalação direta pela Chrome Web Store.");
+assert.ok(installation.includes(chromeWebStoreUrl), "A página de instalação deve apontar para a publicação oficial.");
+assert.match(home, />\s*Instalar no Chrome\s*</, "A ação principal deve comunicar a instalação no Chrome.");
+assert.match(installation, /Instalar pela Chrome Web Store/, "A página de instalação deve apresentar a loja como ação principal.");
+assert.match(installation, /target="_blank" rel="noopener noreferrer"/, "O link externo da loja deve abrir com segurança em uma nova guia.");
+assert.match(installation, /atualizações gerenciadas pelo Chrome/i, "A página deve explicar que o Chrome gerencia as atualizações.");
+assert.doesNotMatch(installation, /\.zip|GitHub Release|chrome:\/\/extensions|Carregar sem compactação|modo do desenvolvedor|pasta extraída|pasta permanente|instalação manual/i, "A página não deve manter o fluxo de instalação manual.");
+assert.doesNotMatch(installation, /page-index|installation-steps|check-grid/, "A página não deve manter o antigo passo a passo.");
 assert.match(support, /mailto:infosigaa@protonmail\.com/, "O suporte deve possuir contato acionável.");
 assert.match(support, /abra o painel[\s\S]*Atualizar/, "O suporte deve explicar a atualização manual.");
 assert.match(privacy, /chrome\.storage\.local/, "A política deve explicar o armazenamento local.");
@@ -145,8 +127,7 @@ assert.match(privacy, /Logout, cancelamento ou falha de atualização preservam/
 assert.match(privacy, /Limpar dados/, "A política deve explicar o controle de limpeza.");
 assert.match(privacy, /não solicita nem armazena sua senha/i, "A política deve explicar o tratamento de senha.");
 assert.doesNotMatch(privacy, /atualização automática dos dados|atualiza em segundo plano/i, "A política não deve anunciar a funcionalidade removida.");
-assert.doesNotMatch(installation, /atualizar os dados automaticamente/i, "O primeiro uso deve documentar somente a atualização manual.");
-assert.match(installation, /Permitir no modo anônimo/, "A instalação deve explicar como habilitar o uso anônimo.");
+assert.doesNotMatch(installation, /atualizar os dados automaticamente/i, "A página não deve anunciar atualização automática dos dados acadêmicos.");
 
 [
   "--bg: #171717",

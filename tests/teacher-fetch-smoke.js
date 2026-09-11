@@ -24,7 +24,6 @@ require("../src/snapshot.js");
 require("../src/sigaa-fetcher.js");
 
 const gradesHtml = fs.readFileSync("fixtures/ver-notas-fisica.html", "utf8");
-const certificateHtml = fs.readFileSync("fixtures/atestado-matricula.html", "utf8");
 const portalHtml = `
   <html><body>
     <form id="menu:form_menu_discente" action="/sigaa/portais/discente/discente.jsf" method="post">
@@ -43,7 +42,7 @@ const portalHtml = `
 `;
 const courseHtml = fs.readFileSync("fixtures/turma-virtual-fisica.html", "utf8");
 const requests = [];
-const responses = [courseHtml, certificateHtml, courseHtml, gradesHtml];
+const responses = [courseHtml, courseHtml, gradesHtml];
 
 global.fetch = async (url, options = {}) => {
   requests.push({ url, method: options.method || "GET", body: String(options.body || "") });
@@ -68,10 +67,10 @@ async function run() {
 
   assert.strictEqual(result.ok, true);
   assert.strictEqual(result.courses.length, 1);
-  assert.deepStrictEqual(result.courses[0].teachers, ["DANIELA SCHITTLER"]);
-  assert.deepStrictEqual(savedData.courses[0].teachers, ["DANIELA SCHITTLER"]);
-  assert.strictEqual(requests.length, 4, "A captura consolidada deve buscar atestado e notas sem abrir a frequência diária.");
-  assert.match(requests[1].body, /jscook_action=menu_test/);
+  assert.strictEqual(result.courses[0].teachers, undefined);
+  assert.strictEqual(savedData.courses[0].teachers, undefined);
+  assert.strictEqual(requests.length, 3, "A coleta não deve abrir o atestado de matrícula nem a frequência diária.");
+  assert.doesNotMatch(requests.map((request) => request.body).join("\n"), /jscook_action=menu_test/);
   assert.strictEqual(responses.length, 0);
 
   console.log("teacher-fetch-smoke-ok");

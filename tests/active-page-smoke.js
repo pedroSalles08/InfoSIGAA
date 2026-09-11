@@ -83,9 +83,12 @@ globalThis.SigaaFetcher.refreshAllGrades({
   assert.strictEqual(result.courses[0].periods[0].grades[0].changeType, "changed");
   assert.strictEqual(result.courses[1].courseId, previousData.courses[1].courseId);
   assert.strictEqual(result.courses[1].performance, null);
-  assert.strictEqual(result.courses[1].recentChangeStatus, "new");
+  assert.strictEqual(result.courses[1].recentChangeStatus, "unchanged", "Mudanças antigas não devem reaparecer numa coleta parcial.");
+  assert.deepStrictEqual(result.courses[1].changes, []);
   assert.strictEqual(savedData.courses.length, 2);
-  assert.deepStrictEqual(savedData, result);
+  const { collectionReceipt, ...snapshotResult } = result;
+  assert.ok(collectionReceipt, "A atualização de disciplina deve registrar seu escopo parcial.");
+  assert.deepStrictEqual(savedData, snapshotResult);
   console.log("active-page-smoke-ok");
 }).catch((error) => {
   console.error(error);

@@ -69,7 +69,9 @@ assert.strictEqual(uiModel.semesterFocus({ semesterFocusByYear: { 2026: 2 } }, "
 assert.deepStrictEqual(uiModel.filterCourses(courses, { filter: "all" }).map((course) => course.courseId), ["A", "B", "C"], "A ordem original do SIGAA deve ser preservada.");
 assert.deepStrictEqual(uiModel.filterCourses(courses, { filter: "no-grades" }).map((course) => course.courseId), ["B"]);
 assert.deepStrictEqual(uiModel.filterCourses(courses, { filter: "errors" }).map((course) => course.courseId), ["C"]);
-assert.deepStrictEqual(uiModel.filterCourses(courses, { query: "professora" }).map((course) => course.courseId), ["A"]);
+assert.deepStrictEqual(uiModel.filterCourses(courses, { query: "12345" }).map((course) => course.courseId), ["A"]);
+assert.deepStrictEqual(uiModel.filterCourses(courses, { query: "professora" }).map((course) => course.courseId), []);
+assert.strictEqual(uiModel.resolveSemesterFocus({ semesterFocusByYear: {} }, "2026", courses), 2);
 
 const semesterAssessments = uiModel.getFocusedAssessments(courses[0], 2);
 assert.deepStrictEqual(semesterAssessments.map((item) => item.label), ["P1", "P2"]);
@@ -98,5 +100,32 @@ const legacyCourse = {
 assert.strictEqual(uiModel.courseHasGrades(legacyCourse), true);
 assert.strictEqual(uiModel.getFocusedAssessments(legacyCourse, 1)[0].value, "6,5");
 assert.strictEqual(uiModel.getCourseView(legacyCourse).exam.value, "7,0");
+
+assert.strictEqual(uiModel.availabilityText({ availability: "not_informed" }), "Ainda não informado");
+assert.strictEqual(uiModel.availabilityText({ availability: "not_exposed" }), "Não disponível");
+assert.strictEqual(uiModel.isCommonSituation({ value: "CURSANDO" }), true);
+assert.strictEqual(uiModel.isCommonSituation({ value: "TRANCADO" }), false);
+const firstCollection = uiModel.getCollectionView({ courses, updatedAt: "2026-08-01T10:00:00.000Z" }, {
+  outcome: "complete",
+  scope: "all",
+  updatedCourseIds: ["A", "B", "C"],
+  preservedCourseIds: [],
+  comparableCourseIds: [],
+  failedCourses: [],
+  comparisonBaseAt: ""
+});
+assert.match(firstCollection.detail, /Primeira coleta/);
+assert.deepStrictEqual(firstCollection.changes, []);
+const partialCollection = uiModel.getCollectionView({ courses }, {
+  outcome: "partial",
+  scope: "all",
+  updatedCourseIds: ["A", "B"],
+  preservedCourseIds: ["C"],
+  comparableCourseIds: ["A", "B"],
+  failedCourses: [{ courseId: "C", message: "Falha" }],
+  comparisonBaseAt: "2026-07-30T10:00:00.000Z"
+});
+assert.match(partialCollection.headline, /2 disciplinas atualizadas; 1 exibe dado anterior/);
+assert.strictEqual(partialCollection.preservedCourses[0].courseId, "C");
 
 console.log("ui-model-smoke-ok");

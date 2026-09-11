@@ -38,7 +38,7 @@ Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualiza
 
 - Usa a sessão do SIGAA que já está aberta no navegador; o login continua sendo feito diretamente no sistema da instituição.
 - Lê as matérias do período e separa avaliações individuais, resultados semestrais, exame e média anual conforme a estrutura informada pelo SIGAA.
-- Exibe um dashboard local em `dashboard.html`, aberto pelo popup, com disciplinas, mudanças recentes, simuladores e resumo de frequência.
+- Exibe um dashboard local em `dashboard.html`, aberto pelo popup, com boletim da coleta, lista comparativa de disciplinas e simuladores contextuais.
 - Mantém o popup como consulta rápida autossuficiente, com resumo, busca, filtros, período em foco e cards expansíveis por disciplina; o dashboard concentra panorama, comparação, simuladores e controles avançados.
 - Exibe faltas, aulas ministradas, carga total, presença atual, presença máxima possível e margem estimada quando os totais estão disponíveis no SIGAA.
 - No modo pessoal, mantém o último resultado válido em `chrome.storage.local` e compara cada atualização com o snapshot anterior.
@@ -90,7 +90,7 @@ O fluxo principal usa apenas os módulos incluídos pelo manifesto e pelo pacote
 | Caminho | Responsabilidade |
 | --- | --- |
 | `manifest.json` | Declara o popup, o service worker, o bloqueio das páginas SIGAA, as permissões e o domínio autorizado. |
-| `dashboard.html`, `dashboard.css`, `dashboard.js` | Dashboard, resumo de frequência, disciplinas e simuladores locais. |
+| `dashboard.html`, `dashboard.css`, `dashboard.js` | Boletim da coleta, disciplinas comparáveis, detalhes e simuladores contextuais. |
 | `popup.html`, `popup.css`, `popup.js` | Consulta rápida por disciplina, busca, filtros, período, atualização, privacidade e abertura do dashboard. |
 | `src/academic-model.js` | Define valores acadêmicos, disponibilidade, cálculos anuais 40%/60% e estimativas de frequência. |
 | `src/ui-model.js` | Centraliza nomes, estados, foco semestral, avaliações compactas, filtros e métricas usados pelas duas interfaces. |

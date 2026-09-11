@@ -44,9 +44,10 @@ assert.strictEqual(
 );
 assert.doesNotMatch(privacyStorage, /infosigaa:settings:v1|autoRefresh/i, "O armazenamento não deve manter contratos da funcionalidade removida.");
 assert.doesNotMatch(popupScript, /course\.studentName/, "O nome do aluno não deve continuar repetido nos cards.");
-assert.match(popupScript, /view\.teachers/, "Os cards devem exibir os docentes preparados pelo view-model.");
-assert.match(uiModel, /course\?\.teachers/, "O view-model deve preservar os docentes quando estiverem disponíveis.");
-assert.match(popup, /id="semester-focus"[\s\S]*Anual[\s\S]*1º semestre[\s\S]*2º semestre/, "O popup deve oferecer um seletor sutil de período.");
+assert.doesNotMatch(uiModel, /course\?\.teachers/, "O view-model não deve preparar docentes para as interfaces.");
+assert.match(popup, /id="semester-focus"[\s\S]*1º semestre[\s\S]*2º semestre/, "O popup deve oferecer um seletor sutil de período.");
+assert.doesNotMatch(popup, /<option value="">Anual<\/option>/, "Média anual não deve ser tratada como período.");
+assert.doesNotMatch(popupScript, /view\.teachers/, "O popup não deve exibir docentes.");
 assert.match(popupScript, /elements\.controls\.hidden = false/, "Busca, período e filtros devem ficar visíveis quando houver disciplinas.");
 assert.match(popupScript, /elements\.courses\.appendChild\(renderCourse/, "O popup deve renderizar os cards das disciplinas.");
 assert.match(popupScript, /expandedCourseId = expandedCourseId === courseKey \? "" : courseKey/, "Somente um card deve permanecer expandido por vez.");

@@ -5,12 +5,16 @@
   const PUBLIC_MODE = "public";
   const PRIVACY_KEY = "infosigaa:privacy:v1";
   const UI_PREFERENCES_KEY = "infosigaa:ui-preferences:v1";
+  const COLLECTION_RECEIPT_KEY = "infosigaa:collection-receipt:v1";
+  const SIMULATION_SETTINGS_KEY = "infosigaa:simulation-settings:v1";
   const DATA_KEY = "sigaa-grade-monitor:data:v4";
   const PREVIOUS_DATA_KEY = "sigaa-grade-monitor:data:v3";
   const LEGACY_DATA_KEY = "sigaa-grade-monitor:data:v2";
   const LEGACY_SNAPSHOT_PREFIX = "sigaa-grade-monitor:snapshot:v1:";
   const SESSION_DATA_PREFIX = "infosigaa:session:data:v4:";
   const PREVIOUS_SESSION_DATA_PREFIX = "infosigaa:session:data:v3:";
+  const SESSION_COLLECTION_RECEIPT_PREFIX = "infosigaa:session:collection-receipt:v1:";
+  const SESSION_SIMULATION_SETTINGS_PREFIX = "infosigaa:session:simulation-settings:v1:";
 
   function getChromeStorage() {
     return globalThis.chrome?.storage || null;
@@ -191,8 +195,9 @@
     const semesterFocusByYear = {};
     Object.entries(value?.semesterFocusByYear || {}).forEach(([year, focus]) => {
       const normalizedYear = String(year || "").trim();
-      if (/^\d{4}$/.test(normalizedYear)) {
-        semesterFocusByYear[normalizedYear] = normalizeSemesterFocus(focus);
+      const normalizedFocus = normalizeSemesterFocus(focus);
+      if (/^\d{4}$/.test(normalizedYear) && normalizedFocus) {
+        semesterFocusByYear[normalizedYear] = normalizedFocus;
       }
     });
     return { semesterFocusByYear };
@@ -210,7 +215,12 @@
     }
 
     const preferences = await getUiPreferences();
-    preferences.semesterFocusByYear[normalizedYear] = normalizeSemesterFocus(focus);
+    const normalizedFocus = normalizeSemesterFocus(focus);
+    if (!normalizedFocus) {
+      delete preferences.semesterFocusByYear[normalizedYear];
+    } else {
+      preferences.semesterFocusByYear[normalizedYear] = normalizedFocus;
+    }
     const saved = await writeArea("local", { [UI_PREFERENCES_KEY]: preferences });
     if (!saved) {
       throw new Error("Não foi possível salvar o período em foco.");
@@ -254,6 +264,87 @@
       areaName: "local",
       key: DATA_KEY
     };
+  }
+
+  function getContextualLocation(context, localKey, sessionPrefix) {
+    if (context?.mode === PUBLIC_MODE) {
+      return {
+        areaName: "session",
+        key: `${sessionPrefix}${context.incognito ? "incognito" : "regular"}`
+      };
+    }
+
+    return { areaName: "local", key: localKey };
+  }
+
+  function normalizeCollectionReceipt(value) {
+    if (!value || Number(value.schemaVersion) !== 1) return null;
+    const list = (items) => Array.isArray(items) ? items.map(String).filter(Boolean) : [];
+    return {
+      schemaVersion: 1,
+      attemptedAt: String(value.attemptedAt || ""),
+      finishedAt: String(value.finishedAt || ""),
+      outcome: ["complete", "partial", "failed", "cancelled"].includes(value.outcome) ? value.outcome : "failed",
+      scope: value.scope === "single_course" ? "single_course" : "all",
+      snapshotAt: String(value.snapshotAt || ""),
+      comparisonBaseAt: String(value.comparisonBaseAt || ""),
+      updatedCourseIds: list(value.updatedCourseIds),
+      preservedCourseIds: list(value.preservedCourseIds),
+      comparableCourseIds: list(value.comparableCourseIds),
+      failedCourses: Array.isArray(value.failedCourses)
+        ? value.failedCourses.map((item) => ({
+            courseId: String(item?.courseId || ""),
+            message: String(item?.message || "")
+          })).filter((item) => item.courseId || item.message)
+        : []
+    };
+  }
+
+  async function loadCollectionReceipt(context) {
+    const location = getContextualLocation(context, COLLECTION_RECEIPT_KEY, SESSION_COLLECTION_RECEIPT_PREFIX);
+    const result = await readArea(location.areaName, [location.key]);
+    return normalizeCollectionReceipt(result[location.key]);
+  }
+
+  async function saveCollectionReceipt(context, receipt) {
+    const location = getContextualLocation(context, COLLECTION_RECEIPT_KEY, SESSION_COLLECTION_RECEIPT_PREFIX);
+    const normalized = normalizeCollectionReceipt({ ...receipt, schemaVersion: 1 });
+    return normalized ? writeArea(location.areaName, { [location.key]: normalized }) : false;
+  }
+
+  function normalizeSimulationSettings(value) {
+    const byYearAndCourse = {};
+    Object.entries(value?.byYearAndCourse || {}).forEach(([key, settings]) => {
+      if (!/^\d{4}:.+/.test(key)) return;
+      const composition = ["simple", "weighted", "sum"].includes(settings?.composition)
+        ? settings.composition
+        : "simple";
+      const target = Number(settings?.target);
+      const weightsBySourceKey = {};
+      Object.entries(settings?.weightsBySourceKey || {}).forEach(([sourceKey, weight]) => {
+        const numericWeight = Number(weight);
+        if (sourceKey && Number.isFinite(numericWeight) && numericWeight >= 0) {
+          weightsBySourceKey[sourceKey] = numericWeight;
+        }
+      });
+      byYearAndCourse[key] = {
+        composition,
+        target: Number.isFinite(target) && target >= 0 && target <= 10 ? target : 7,
+        weightsBySourceKey
+      };
+    });
+    return { schemaVersion: 1, byYearAndCourse };
+  }
+
+  async function loadSimulationSettings(context) {
+    const location = getContextualLocation(context, SIMULATION_SETTINGS_KEY, SESSION_SIMULATION_SETTINGS_PREFIX);
+    const result = await readArea(location.areaName, [location.key]);
+    return normalizeSimulationSettings(result[location.key]);
+  }
+
+  async function saveSimulationSettings(context, settings) {
+    const location = getContextualLocation(context, SIMULATION_SETTINGS_KEY, SESSION_SIMULATION_SETTINGS_PREFIX);
+    return writeArea(location.areaName, { [location.key]: normalizeSimulationSettings(settings) });
   }
 
   async function loadData(context) {
@@ -306,6 +397,8 @@
       key === DATA_KEY ||
       key === PREVIOUS_DATA_KEY ||
       key === LEGACY_DATA_KEY ||
+      key === COLLECTION_RECEIPT_KEY ||
+      key === SIMULATION_SETTINGS_KEY ||
       key.startsWith(LEGACY_SNAPSHOT_PREFIX) ||
       key.startsWith(SESSION_DATA_PREFIX) ||
       key.startsWith(PREVIOUS_SESSION_DATA_PREFIX)
@@ -322,7 +415,10 @@
     const [localCleared, sessionCleared] = await Promise.all([
       clearAreaByPredicate("local", isAcademicLocalKey),
       clearAreaByPredicate("session", (key) =>
-        key.startsWith(SESSION_DATA_PREFIX) || key.startsWith(PREVIOUS_SESSION_DATA_PREFIX)
+        key.startsWith(SESSION_DATA_PREFIX) ||
+        key.startsWith(PREVIOUS_SESSION_DATA_PREFIX) ||
+        key.startsWith(SESSION_COLLECTION_RECEIPT_PREFIX) ||
+        key.startsWith(SESSION_SIMULATION_SETTINGS_PREFIX)
       )
     ]);
 
@@ -368,7 +464,10 @@
     } else {
       const sessionCleared = await clearAreaByPredicate(
         "session",
-        (key) => key.startsWith(SESSION_DATA_PREFIX) || key.startsWith(PREVIOUS_SESSION_DATA_PREFIX)
+        (key) => key.startsWith(SESSION_DATA_PREFIX) ||
+          key.startsWith(PREVIOUS_SESSION_DATA_PREFIX) ||
+          key.startsWith(SESSION_COLLECTION_RECEIPT_PREFIX) ||
+          key.startsWith(SESSION_SIMULATION_SETTINGS_PREFIX)
       );
 
       if (!sessionCleared) {
@@ -409,6 +508,7 @@
   }
 
   const api = {
+    COLLECTION_RECEIPT_KEY,
     DATA_KEY,
     LEGACY_DATA_KEY,
     LEGACY_SNAPSHOT_PREFIX,
@@ -417,7 +517,10 @@
     PERSONAL_MODE,
     PRIVACY_KEY,
     PUBLIC_MODE,
+    SESSION_COLLECTION_RECEIPT_PREFIX,
     SESSION_DATA_PREFIX,
+    SESSION_SIMULATION_SETTINGS_PREFIX,
+    SIMULATION_SETTINGS_KEY,
     UI_PREFERENCES_KEY,
     attachOwner,
     clearAcademicData,
@@ -427,15 +530,21 @@
     getMatchingPrevious,
     getPrivacyState,
     getUiPreferences,
+    loadCollectionReceipt,
     loadData,
+    loadSimulationSettings,
     migrateLegacyToPersonal,
     migrateSnapshot,
     normalizeEnrollment,
+    normalizeCollectionReceipt,
+    normalizeSimulationSettings,
     normalizeUiPreferences,
     ownersMatch,
     removeCurrentData,
     restrictStorageAccess,
     saveData,
+    saveCollectionReceipt,
+    saveSimulationSettings,
     setSemesterFocus,
     setDeviceMode
   };

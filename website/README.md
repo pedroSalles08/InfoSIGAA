@@ -15,24 +15,22 @@ Abra `http://localhost:8080/` no navegador. Não é necessário instalar pacotes
 ## Estrutura
 
 - `index.html`: página inicial.
-- `instalacao/`: instalação manual no Chrome.
+- `instalacao/`: acesso à publicação oficial na Chrome Web Store.
 - `suporte/`: solução de problemas e contato.
 - `privacidade/`: política de privacidade.
 - `assets/css/site.css`: tokens e componentes visuais do site.
 - `assets/js/site.js`: menu móvel, ano do rodapé e destino central dos CTAs.
 - `assets/brand/`: cópias selecionadas dos arquivos de marca originais.
 
-## Download da extensão
+## Instalação da extensão
 
-A página inicial leva ao guia de instalação; somente o guia inicia o download. A versão atual aponta diretamente para o asset preparado da GitHub Release, nunca para os arquivos automáticos “Source code”.
+Os CTAs de instalação levam diretamente à publicação oficial do InfoSIGAA na Chrome Web Store. O site não oferece pacotes ZIP nem orienta instalação manual pelo modo do desenvolvedor.
 
-Ao publicar uma nova Release, atualize a versão, o link do ZIP, o checksum e as notas da versão em `instalacao/index.html` usando URLs imutáveis neste formato:
+URL oficial:
 
 ```text
-https://github.com/OWNER/REPOSITORY/releases/download/vX.Y.Z/InfoSIGAA-Chrome-vX.Y.Z.zip
+https://chromewebstore.google.com/detail/infosigaa/iibkcihmhmpfekobobbnjjkeigojkckn
 ```
-
-A versão mostrada na página deve ser igual à versão de `manifest.json`. O teste aceita um estado pendente somente antes de a primeira Release existir.
 
 ## Verificar
 
