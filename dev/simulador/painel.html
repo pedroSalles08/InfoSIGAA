@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Simulador local · InfoSIGAA</title>
+  <link rel="icon" href="icons/icon-32.png">
+  <link rel="stylesheet" href="src/ui-tokens.css">
+  <link rel="stylesheet" href="painel.css">
+</head>
+<body>
+  <header><img src="icons/icon-32.png" alt=""><strong>InfoSIGAA</strong><span>Simulador local</span>
+    <a href="dashboard.html" target="_blank" rel="noopener">Abrir dashboard ↗</a>
+  </header>
+  <main>
+    <form>
+      <h1>Dados de teste</h1>
+      <p>Sem conexão com o SIGAA. Use apenas dados fictícios.</p>
+      <label>Disciplina<select id="curso"></select></label>
+      <fieldset>
+        <legend>Frequência</legend>
+        <div class="grid">
+          <label>Total de aulas<input name="total" type="number" min="1" required></label>
+          <label>Ministradas<input name="dadas" type="number" min="0" required></label>
+          <label>Faltas<input name="faltas" type="number" min="0" placeholder="Sem dado"></label>
+        </div>
+        <div class="buttons">
+          <button type="button" id="zero">Zerar faltas</button>
+          <button type="button" id="limite">No limite</button>
+          <button type="button" id="acima">Acima do limite</button>
+        </div>
+        <p id="margem"></p>
+        <label>Faltas em Ver Notas<input name="boletim" type="number" min="0" placeholder="Igual à frequência"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Notas</legend>
+        <div class="grid" id="notas"></div>
+        <p>Em “Auto”, cada semestre usa a média simples e a anual usa 40% do primeiro e 60% do segundo. Deixe uma nota vazia para simular uma pendência.</p>
+        <label>Situação<select name="situacao"><option>Cursando</option><option>Aprovado</option><option>Reprovado</option></select></label>
+      </fieldset>
+      <div class="buttons">
+        <button type="submit" disabled>Aplicar simulação</button>
+        <button type="button" id="reset">Restaurar exemplos</button>
+      </div>
+      <output role="status"></output>
+    </form>
+    <section>
+      <h2>Popup da extensão</h2>
+      <iframe title="Popup do InfoSIGAA"></iframe>
+    </section>
+  </main>
+  <script src="src/academic-model.js"></script>
+  <script src="src/privacy-storage.js"></script>
+  <script src="src/snapshot.js"></script>
+  <script src="cenario.js"></script>
+  <script src="painel.js"></script>
+</body>
+</html>

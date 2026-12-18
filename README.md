@@ -30,7 +30,7 @@ O Google Chrome é o único navegador oficialmente suportado no momento. A insta
 2. Extraia o pacote em uma pasta permanente.
 3. Abra `chrome://extensions`, ative o modo do desenvolvedor e escolha **Carregar sem compactação**.
 4. Selecione a pasta extraída que contém o `manifest.json`.
-5. Escolha o modo de privacidade no primeiro uso, entre no SIGAA, abra o Portal do Discente e clique em **Atualizar** no popup ou no dashboard.
+5. Escolha o modo de privacidade no primeiro uso, entre no SIGAA, abra o Portal do Discente e clique em **Atualizar tudo** para carregar notas e frequência.
 
 Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualizações também são manuais; o guia permanente explica como substituir os arquivos e recarregar a extensão sem criar outra instalação. Para usuários, o pacote correto é o indicado nessa página — não os arquivos automáticos “Source code” do GitHub.
 
@@ -40,18 +40,20 @@ Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualiza
 - Lê as matérias do período e separa avaliações individuais, resultados semestrais, exame e média anual conforme a estrutura informada pelo SIGAA.
 - Exibe um dashboard local em `dashboard.html`, aberto pelo popup, com boletim da coleta, lista comparativa de disciplinas e simuladores contextuais.
 - Mantém o popup como consulta rápida autossuficiente, com resumo, busca, filtros, período em foco e cards expansíveis por disciplina; o dashboard concentra panorama, comparação, simuladores e controles avançados.
-- Exibe faltas, aulas ministradas, carga total, presença atual, presença máxima possível e margem estimada quando os totais estão disponíveis no SIGAA.
+- O popup abre em **Faltas**. Use **Atualizar faltas** para consultar a chamada sem abrir Ver Notas. A opção **Notas** mostra os dados salvos e **Atualizar tudo** consulta as duas fontes.
+- Cada barra indica o consumo da margem estimada de 25% em aulas. O percentual global divide a soma das faltas pela soma das aulas previstas de todas as disciplinas. O regime do curso pode variar. Dados incompletos aparecem como parciais.
+- A expansão mostra a contagem da aba Frequência e a de Ver Notas separadamente. Se a chamada estiver indisponível, a extensão identifica a fonte alternativa ou os dados anteriores. Uma falha total preserva a última coleta válida.
 - No modo pessoal, mantém o último resultado válido em `chrome.storage.local` e compara cada atualização com o snapshot anterior.
 - No modo compartilhado e em janelas anônimas, mantém dados acadêmicos apenas temporariamente durante a sessão atual do Chrome; o painel pode ser reaberto enquanto essa sessão estiver ativa.
 - Oferece controle para limpar notas, frequência e histórico de mudanças sem alterar a sessão do SIGAA.
-- Atualiza os dados somente quando o aluno abre o painel e clica em **Atualizar**.
+- Atualiza os dados somente quando o aluno abre o painel e solicita a coleta.
 - Durante a atualização, bloqueia a interação nas abas do SIGAA da mesma sessão, mostra o andamento e oferece cancelamento. Cancelamento, recarga, timeout ou reinício não substituem o snapshot válido anterior.
 - Destaca notas novas, alteradas ou removidas em relação ao snapshot anterior.
 - Calcula projeções anuais pela regra `S1 × 0,40 + S2 × 0,60`; a média oficial continua sendo o valor fornecido pelo SIGAA.
 - Permite cenários locais por soma, média simples ou média ponderada sem misturá-los aos dados oficiais.
 - Em caso de sessão expirada, cancelamento ou falha total, mantém o último snapshot válido no armazenamento correspondente ao modo atual e orienta o usuário a entrar novamente.
 - Se uma matéria falhar, registra o erro apenas nela e mantém o resultado das demais.
-- Quando a aba ativa já contém uma tabela de notas, atualiza aquela matéria e preserva as outras no snapshot local.
+- No dashboard, ordene por mais faltas ou menor margem e filtre as disciplinas que atingiram o limite estimado. O resumo global continua considerando todas as turmas.
 
 ### O que a extensão não faz
 
@@ -80,9 +82,9 @@ No modo pessoal, o último painel fica salvo no perfil do Chrome. No modo compar
 O fluxo principal usa apenas os módulos incluídos pelo manifesto e pelo pacote de distribuição:
 
 1. O usuário entra no SIGAA e abre uma página do sistema.
-2. O popup solicita uma atualização manual ao service worker quando o aluno clica em **Atualizar**.
+2. O popup ou o dashboard envia ao service worker o escopo da coleta manual escolhida.
 3. O service worker seleciona a aba SIGAA de origem, bloqueia a interação nas abas da mesma sessão e garante que exista apenas uma atualização por vez.
-4. O módulo de busca entra nas Turmas Virtuais e navega pelas páginas de notas usando a sessão existente.
+4. O módulo de busca entra nas Turmas Virtuais e consulta Frequência e, na coleta completa, Ver Notas, com a sessão existente.
 5. O parser transforma formulários e HTML do SIGAA no modelo acadêmico v4 sem inferir fechamento de semestre ou fórmulas de avaliações.
 6. A matrícula atual é validada antes de qualquer comparação para impedir mistura entre alunos.
 7. O resultado é salvo localmente no modo pessoal ou temporariamente no modo compartilhado e então renderizado no dashboard e nos cards do popup.
@@ -93,6 +95,7 @@ O fluxo principal usa apenas os módulos incluídos pelo manifesto e pelo pacote
 | `dashboard.html`, `dashboard.css`, `dashboard.js` | Boletim da coleta, disciplinas comparáveis, detalhes e simuladores contextuais. |
 | `popup.html`, `popup.css`, `popup.js` | Consulta rápida por disciplina, busca, filtros, período, atualização, privacidade e abertura do dashboard. |
 | `src/academic-model.js` | Define valores acadêmicos, disponibilidade, cálculos anuais 40%/60% e estimativas de frequência. |
+| `src/attendance-ui.js`, `src/attendance-ui.css` | Resumo de faltas, barras e detalhes compartilhados pelas duas telas. |
 | `src/ui-model.js` | Centraliza nomes, estados, foco semestral, avaliações compactas, filtros e métricas usados pelas duas interfaces. |
 | `src/background.js` | Coordena atualização, progresso, cancelamento, timeout, bloqueio das abas e abertura do dashboard. |
 | `src/sigaa-lock.js` | Bloqueia interação em todos os frames do SIGAA durante a coleta e mostra o progresso. |
@@ -119,6 +122,19 @@ A extensão precisa preservar campos e estados do formulário, como `javax.faces
 
 ## Desenvolvimento e testes
 
+### Simular notas e faltas sem login
+
+Na raiz do projeto, com Node.js 18 ou superior, execute `node scripts/build-debug.js`. Em `chrome://extensions`, ative **Modo do desenvolvedor**, clique em **Carregar sem compactação** e selecione **build/infosigaa-debug**. O Chrome abre o painel na primeira instalação. Para voltar, use **Detalhes → Opções da extensão** em **InfoSIGAA • Simulador local**.
+
+1. Escolha uma disciplina, edite os valores e clique em **Aplicar simulação** antes de trocar de disciplina. O popup ao lado e o dashboard usam o mesmo cenário salvo.
+2. Experimente **No limite** e **Acima do limite**. Esses atalhos aumentam as aulas ministradas se necessário. Deixe **Faltas** vazio e informe **Faltas em Ver Notas** para testar a fonte alternativa.
+3. Em **Notas**, um zero conta como nota lançada. Uma avaliação vazia fica pendente. O simulador calcula cada semestre pela média simples da prova e do trabalho e a anual pelos pesos de 40% e 60%. Você pode preencher os resultados manualmente.
+4. Abra o dashboard e aplique outra simulação para conferir as mudanças. **Restaurar exemplos** reinicia os dados das três disciplinas e a comparação.
+
+Esta cópia usa armazenamento próprio em modo pessoal e substitui a coleta pelo painel. Ela testa a interface e os cálculos sem consultar o SIGAA. Após editar o código, repita o comando, recarregue a extensão de teste no Chrome e reabra o painel.
+
+Para distribuição, use somente o ZIP gerado por `scripts/package-extension.ps1`. A pasta `build/` é ignorada pelo Git e os arquivos em `dev/simulador/` ficam fora da lista de publicação.
+
 ### Executar a extensão localmente
 
 Clone o repositório e carregue sua raiz como extensão descompactada:
@@ -135,6 +151,11 @@ Depois, abra `chrome://extensions`, ative o modo do desenvolvedor, clique em **C
 Com Node.js instalado, execute todos os testes de fumaça existentes:
 
 ```bash
+node tests/debug-smoke.js
+node tests/attendance-smoke.js
+node tests/attendance-fetch-smoke.js
+node tests/popup-view-smoke.js
+node tests/popup-ui-smoke.js
 node tests/parser-smoke.js
 node tests/academic-model-smoke.js
 node tests/ui-model-smoke.js
