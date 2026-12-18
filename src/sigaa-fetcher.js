@@ -6,7 +6,9 @@
     typeof require === "function" ? require("./privacy-storage.js") : null
   );
   const STORAGE_KEY = privacyStorage?.DATA_KEY || "sigaa-grade-monitor:data:v4";
+  const PORTAL_URL = "https://sig.iffarroupilha.edu.br/sigaa/portais/discente/discente.jsf";
   const MAX_COURSES = 30;
+  const FREQUENCY_TIMEOUT_MS = 20_000;
   const SESSION_EXPIRED_CODE = "SIGAA_SESSION_EXPIRED";
 
   class SigaaSessionExpiredError extends Error {
@@ -35,7 +37,11 @@
   }
 
   function absoluteSigaaUrl(action) {
-    return new URL(action || BASE_URL, BASE_URL).toString();
+    const url = new URL(action || BASE_URL, BASE_URL);
+    if (url.origin !== new URL(BASE_URL).origin || !url.pathname.startsWith("/sigaa/")) {
+      throw new Error("Endereço inválido no formulário do SIGAA.");
+    }
+    return url.href;
   }
 
   function normalizeCourseText(value) {
@@ -53,7 +59,7 @@
       ...(activePage?.frames || []).map((frame) => frame.html)
     ].filter(Boolean);
 
-    return parts.join("\n");
+    return [...new Set(parts)].join("\n");
   }
 
   function courseMatchesIdentity(course, identity) {
@@ -61,14 +67,12 @@
       return false;
     }
 
-    if (identity.code && course.code && identity.code === course.code) {
-      return true;
-    }
-
-    const courseName = normalizeCourseText(course.name || course.rawTitle);
-    const identityName = normalizeCourseText(identity.name || identity.rawTitle);
-
-    return Boolean(courseName && identityName && courseName === identityName);
+    if (course.year && identity.year && course.year !== identity.year) return false;
+    if (identity.code && course.code && identity.code !== course.code) return false;
+    const courseName = normalizeCourseText(course.name);
+    const identityName = normalizeCourseText(identity.name);
+    if (courseName && identityName) return courseName === identityName;
+    return Boolean(course.code && course.code === identity.code);
   }
 
   function mergeActiveAttendance(course, attendance, activeAttendance, activeCourse) {
@@ -91,7 +95,11 @@
       }
     });
 
-    const html = await response.text();
+    const charset = response.headers?.get?.("content-type")?.match(/charset=["']?([\w-]+)/i)?.[1];
+    const html = charset && /^(?:iso-8859-1|windows-1252)$/i.test(charset)
+      ? new TextDecoder(charset).decode(await response.arrayBuffer())
+      : await response.text();
+    throwIfAborted(options?.signal);
 
     if (globalThis.SigaaParser.isAuthenticationPage(html, response.url, response.status)) {
       throw new SigaaSessionExpiredError();
@@ -114,10 +122,11 @@
     return body;
   }
 
-  async function postJsf(html, formId, params, signal) {
-    const action = globalThis.SigaaParser.extractFormAction(html, formId);
-    const payload = globalThis.SigaaParser.buildFormPayload(html, formId, params);
-
+  async function submitForm(form, params, signal) {
+    throwIfAborted(signal);
+    if (!form) throw new Error("Formulário do SIGAA sem estado válido.");
+    const { action, inputs } = form;
+    const payload = { ...inputs, ...params };
     return fetchHtml(absoluteSigaaUrl(action), {
       method: "POST",
       headers: {
@@ -128,10 +137,15 @@
     });
   }
 
+  function postJsf(html, action, signal) {
+    const form = globalThis.SigaaParser.extractJsfForm(html, action.formId);
+    return submitForm(form, action.params, signal);
+  }
+
   function normalizePrivacyContext(context) {
     return {
       incognito: Boolean(context?.incognito),
-      mode: context?.mode === privacyStorage.PUBLIC_MODE
+      mode: context?.incognito || context?.mode === privacyStorage.PUBLIC_MODE
         ? privacyStorage.PUBLIC_MODE
         : privacyStorage.PERSONAL_MODE
     };
@@ -141,24 +155,16 @@
     return privacyStorage.loadData(normalizePrivacyContext(privacyContext));
   }
 
-  async function saveStoredGrades(data, privacyContext) {
-    return privacyStorage.saveData(normalizePrivacyContext(privacyContext), data);
+  async function saveStoredGrades(data, privacyContext, previousData) {
+    return privacyStorage.saveData(normalizePrivacyContext(privacyContext), data, previousData);
   }
 
-  function isPublicMode(privacyContext) {
-    return normalizePrivacyContext(privacyContext).mode === privacyStorage.PUBLIC_MODE;
-  }
-
-  async function discardCurrentData(privacyContext) {
-    return privacyStorage.removeCurrentData(normalizePrivacyContext(privacyContext));
-  }
-
-  function getCachedData(previousData, privacyContext) {
+  function getCachedData(previousData) {
     return previousData?.ok && Array.isArray(previousData.courses) ? previousData : null;
   }
 
-  function buildAuthenticationResult(previousData, attemptedAt, privacyContext) {
-    const cachedData = getCachedData(previousData, privacyContext);
+  function buildAuthenticationResult(previousData, attemptedAt) {
+    const cachedData = getCachedData(previousData);
 
     return {
       ok: false,
@@ -167,43 +173,28 @@
       cachedData,
       message: cachedData
         ? "Sua sessão do SIGAA expirou. Faça login novamente para atualizar."
-        : "Entre no SIGAA no navegador para buscar suas notas."
+        : "Entre no SIGAA no navegador para atualizar os dados."
     };
   }
 
-  function buildRefreshFailure(previousData, attemptedAt, status, message, privacyContext) {
+  function buildRefreshFailure(previousData, attemptedAt, status, message) {
     return {
       ok: false,
       status,
       attemptedAt,
-      cachedData: getCachedData(previousData, privacyContext),
+      cachedData: getCachedData(previousData),
       message
     };
   }
 
-  async function getPreviousForCurrent(previousData, currentData, privacyContext) {
-    if (!previousData) {
-      return null;
-    }
-
-    const matchingPrevious = privacyStorage.getMatchingPrevious(previousData, currentData);
-
-    if (!matchingPrevious) {
-      await discardCurrentData(privacyContext);
-    }
-
-    return matchingPrevious;
-  }
-
-  async function persistSuccessfulData(data, privacyContext) {
+  async function persistSuccessfulData(data, privacyContext, previousData) {
     const ownedData = privacyStorage.attachOwner(data);
 
-    if (isPublicMode(privacyContext) && !privacyStorage.extractOwner(ownedData)) {
-      await discardCurrentData(privacyContext);
-      return ownedData;
+    if (!privacyStorage.extractOwner(ownedData)) {
+      throw new Error("Não foi possível confirmar a matrícula. Os dados anteriores foram preservados.");
     }
 
-    const saved = await saveStoredGrades(ownedData, privacyContext);
+    const saved = await saveStoredGrades(ownedData, privacyContext, previousData);
 
     if (!saved) {
       throw new Error("Não foi possível salvar os dados atualizados.");
@@ -247,20 +238,89 @@
     return { ...data, collectionReceipt: receipt };
   }
 
-  function getInitialCourses(parser, html) {
-    const portalCourses = parser.extractPortalCourses(html);
-
-    if (portalCourses.length > 0) {
-      return {
-        type: "portal",
-        courses: portalCourses
-      };
+  // Os campos JSF só vivem nesta navegação. O snapshot recebe exclusivamente courseFields.
+  function prepareNavigation(parser, html, avaOnly = false) {
+    const portal = avaOnly ? [] : parser.extractPortalCourses(html);
+    const courses = portal.length ? portal : parser.extractCourses(html);
+    const forms = new Map();
+    for (const { formId } of courses) {
+      if (!forms.has(formId)) forms.set(formId, parser.extractJsfForm(html, formId));
     }
-
     return {
-      type: "ava",
-      courses: parser.extractCourses(html)
+      courses, forms, isPortal: Boolean(portal.length),
+      usable: courses.length > 0 && [...forms.values()].every(Boolean)
     };
+  }
+
+  function courseFields(course, identity) {
+    return {
+      courseId: course.courseId,
+      code: course.code || identity?.code || "",
+      name: course.name || identity?.name || "",
+      rawTitle: course.rawTitle || identity?.rawTitle || "",
+      year: course.year || identity?.year || ""
+    };
+  }
+
+  function verifyCourse(html, course, courses) {
+    const identity = globalThis.SigaaParser.extractCurrentCourse(html);
+    if (!courseMatchesIdentity(course, identity) ||
+        courses.filter((item) => courseMatchesIdentity(item, identity)).length !== 1) {
+      throw new Error("Não foi possível confirmar a turma retornada pelo SIGAA.");
+    }
+    return identity;
+  }
+
+  async function readFrequency(html, course, courses, signal, remember) {
+    const parser = globalThis.SigaaParser;
+    const action = parser.extractFrequencyAction(html);
+    if (!action) throw new Error("O SIGAA não exibiu a opção Frequência.");
+    // Uma aba lenta não deve consumir o prazo inteiro nem impedir a consulta a Ver Notas.
+    const timeout = AbortSignal.timeout(FREQUENCY_TIMEOUT_MS);
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    try {
+      const page = await postJsf(html, action, requestSignal);
+      verifyCourse(page, course, courses);
+      remember(parser.extractEnrollment(page));
+      return { page, frequency: parser.parseFrequencyPage(page) };
+    } catch (error) {
+      throwIfAborted(signal);
+      if (timeout.aborted) throw new Error("O SIGAA demorou para responder em Frequência.");
+      throw error;
+    }
+  }
+
+  async function readGrades(courseHtml, latestHtml, fields, courses, signal) {
+    const parser = globalThis.SigaaParser;
+    let menu = latestHtml;
+    let action = parser.extractVerNotasAction(menu);
+    if (!action && menu !== courseHtml) {
+      menu = courseHtml;
+      action = parser.extractVerNotasAction(menu);
+    }
+    if (!action) throw new Error("O SIGAA não exibiu a opção Ver Notas nesta disciplina.");
+    const gradesHtml = await postJsf(menu, action, signal);
+    verifyCourse(gradesHtml, fields, courses);
+    const grades = parser.parseGradesPage(gradesHtml, fields);
+    if (!grades.tableFound && !/sem notas|nenhuma nota|notas ainda n[ãa]o/i.test(parser.stripTags(gradesHtml))) {
+      throw new Error("Não foi possível identificar a tabela de notas da turma.");
+    }
+    if (!courseMatchesIdentity(fields, grades.course)) throw new Error("As notas pertencem a outra turma.");
+    const result = {
+      ...grades.course,
+      studentName: grades.studentName,
+      enrollment: grades.enrollment,
+      periods: grades.periods,
+      performance: grades.performance || null,
+      summary: grades.summary,
+      updatedAt: new Date().toISOString()
+    };
+    if (!grades.hasGrades) {
+      result.noGrades = true;
+      result.noGradesReason = grades.tableFound ? "empty_table" : "missing_table";
+      result.message = "Ainda não há notas lançadas para esta matéria.";
+    }
+    return { gradesHtml, result };
   }
 
   async function refreshAllGrades(activePage, requestedPrivacyContext, options = {}) {
@@ -270,7 +330,9 @@
     const privacyContext = normalizePrivacyContext(requestedPrivacyContext);
     const previousData = await loadStoredGrades(privacyContext);
     const startedAt = new Date().toISOString();
-    const requestedScope = options.scope === "all" ? "all" : "auto";
+    const requestedScope = ["all", "attendance"].includes(options.scope) ? options.scope : "auto";
+    const quick = requestedScope === "attendance";
+    const scope = quick ? "attendance" : "all";
 
     try {
       throwIfAborted(signal);
@@ -281,30 +343,33 @@
 
       if (hasActiveSigaaPage && parser.isAuthenticationPage(activePage.html, activePage.url, 200)) {
         return withCollectionReceipt(
-          buildAuthenticationResult(previousData, startedAt, privacyContext),
+          buildAuthenticationResult(previousData, startedAt),
           collectionReceipt({
             attemptedAt: startedAt,
-            outcome: "failed",
+            outcome: "failed", scope,
             snapshotAt: previousData?.updatedAt || "",
             failedCourses: [{ courseId: "", message: "A sessão do SIGAA expirou." }]
           })
         );
       }
 
-      const authenticatedIndexHtml = await fetchHtml(BASE_URL, { signal });
       const activeHtml = hasActiveSigaaPage ? getActivePageHtml(activePage) : "";
-      const indexHtml = requestedScope === "all"
-        ? authenticatedIndexHtml
-        : hasActiveSigaaPage ? activePage.html : authenticatedIndexHtml;
-      const activeGrades = hasActiveSigaaPage
-        ? parser.parseGradesPage(indexHtml, {
-            rawTitle: activePage.title || "Página atual"
-          })
+      const activeGrades = requestedScope === "auto" && hasActiveSigaaPage
+        ? parser.parseGradesPage(activePage.html, parser.extractCurrentCourse(activePage.html) || { rawTitle: activePage.title })
         : null;
-      const activeAttendance = hasActiveSigaaPage ? parser.extractAttendance(activeHtml || indexHtml) : null;
-      const activeCourse = hasActiveSigaaPage ? parser.extractCurrentCourse(activeHtml || indexHtml) : null;
+      const activeAttendance = activeHtml ? parser.extractAttendance(activeHtml) : null;
+      const activeCourse = activeHtml ? parser.extractCurrentCourse(activeHtml) : null;
+      let indexHtml = hasActiveSigaaPage ? activePage.html : "";
+      let initial = prepareNavigation(parser, indexHtml);
+      if (!initial.usable) {
+        const authenticated = await fetchHtml(BASE_URL, { signal });
+        if (!activeGrades?.hasGrades) {
+          indexHtml = authenticated;
+          initial = prepareNavigation(parser, indexHtml);
+        }
+      }
 
-      if (requestedScope !== "all" && activeGrades?.tableFound && activeGrades.hasGrades) {
+      if (activeGrades?.hasGrades) {
         const updatedAt = new Date().toISOString();
         const currentCourse = {
           ...activeGrades.course,
@@ -316,18 +381,15 @@
           attendance: activeAttendance,
           updatedAt
         };
-        const matchingPrevious = await getPreviousForCurrent(
-          previousData,
-          { courses: [currentCourse] },
-          privacyContext
-        );
+        const matchingPrevious = privacyStorage.getMatchingPrevious(previousData, { courses: [currentCourse] });
         const data = globalThis.SigaaSnapshot.mergeActiveCourse(
           matchingPrevious,
           currentCourse,
           updatedAt
         );
 
-        const savedData = await persistSuccessfulData(data, privacyContext);
+        throwIfAborted(signal);
+        const savedData = await persistSuccessfulData(data, privacyContext, previousData);
         const savedIndex = globalThis.SigaaSnapshot.findCourseIndex?.(savedData.courses || [], currentCourse) ?? -1;
         const updatedId = courseId(savedData.courses?.[savedIndex] || currentCourse);
         const previousIndex = globalThis.SigaaSnapshot.findCourseIndex?.(matchingPrevious?.courses || [], currentCourse) ?? -1;
@@ -345,7 +407,6 @@
         }));
       }
 
-      const initial = getInitialCourses(parser, indexHtml);
       const initialCourses = initial.courses;
       onProgress({
         phase: "collecting_courses",
@@ -354,219 +415,158 @@
         currentCourseName: ""
       });
 
-      if (initialCourses.length === 0) {
+      if (initialCourses.length === 0 || initialCourses.length > MAX_COURSES) {
+        const message = initialCourses.length > MAX_COURSES
+          ? "A lista excede o limite da coleta. Abra as turmas do período atual no Portal do Discente."
+          : "Não foi possível encontrar a lista de disciplinas. Abra o Portal do Discente e tente novamente.";
         return withCollectionReceipt(
           buildRefreshFailure(
             previousData,
             startedAt,
             "refresh_failed",
-            "Não foi possível encontrar a lista de disciplinas. Abra o Portal do Discente e tente novamente.",
-            privacyContext
+            message
           ),
           collectionReceipt({
             attemptedAt: startedAt,
-            outcome: "failed",
+            outcome: "failed", scope,
             snapshotAt: previousData?.updatedAt || "",
-            failedCourses: [{ courseId: "", message: "A lista de disciplinas não foi encontrada." }]
+            failedCourses: [{ courseId: "", message }]
           })
         );
       }
 
       const results = [];
-      let navigationHtml = indexHtml;
+      const enrollments = new Set();
+      const remember = (id) => { if (id) enrollments.add(id); };
+      const activeEnrollment = parser.extractEnrollment(indexHtml);
+      let needsFinalCheck = false;
+      let navigation = initial;
 
-      const selectedCourses = initialCourses.slice(0, MAX_COURSES);
-      for (let courseIndex = 0; courseIndex < selectedCourses.length; courseIndex++) {
-        const initialCourse = selectedCourses[courseIndex];
+      for (const initialCourse of initialCourses) {
         throwIfAborted(signal);
+        if (enrollments.size > 1 || (activeEnrollment && enrollments.size && !enrollments.has(activeEnrollment))) break;
         onProgress({
           phase: "collecting_course",
-          completedCourses: courseIndex,
-          totalCourses: selectedCourses.length,
+          completedCourses: results.length,
+          totalCourses: initialCourses.length,
           currentCourseName: initialCourse.name || initialCourse.rawTitle || "Disciplina"
         });
         try {
-          const sourceHtml = initial.type === "portal" ? indexHtml : navigationHtml;
-          const freshCourses =
-            initial.type === "portal"
-              ? parser.extractPortalCourses(sourceHtml)
-              : parser.extractCourses(sourceHtml);
-          const course = freshCourses.find((item) => item.courseId === initialCourse.courseId) || initialCourse;
-          const courseHtml = await postJsf(sourceHtml, course.formId, course.params, signal);
-
-          if (initial.type !== "portal") {
-            navigationHtml = courseHtml;
+          const course = navigation.courses.find((item) => item.courseId === initialCourse.courseId);
+          if (!course) throw new Error("Turma ausente na lista atual do SIGAA.");
+          const courseHtml = await submitForm(navigation.forms.get(course.formId), course.params, signal);
+          const identity = verifyCourse(courseHtml, course, initialCourses);
+          remember(parser.extractEnrollment(courseHtml));
+          const fields = courseFields(course, identity);
+          let latestHtml = courseHtml;
+          let attendance = mergeActiveAttendance(course, parser.extractAttendance(courseHtml), activeAttendance, activeCourse);
+          let attendanceError = "";
+          try {
+            const { page, frequency } = await readFrequency(courseHtml, fields, initialCourses, signal, remember);
+            latestHtml = page;
+            if (frequency.faltas == null) throw new Error("Frequência sem total de faltas reconhecível.");
+            attendance = { ...attendance, ...frequency, updatedAt: new Date().toISOString() };
+          } catch (error) {
+            if (quick || isSessionExpiredError(error) || isAbortError(error)) throw error;
+            attendanceError = error.message;
           }
 
-          const attendance = mergeActiveAttendance(
-            course,
-            parser.extractAttendance(courseHtml),
-            activeAttendance,
-            activeCourse
-          );
-          const verNotasAction = parser.extractVerNotasAction(courseHtml);
-
-          if (!verNotasAction) {
-            results.push({
-              ...course,
-              periods: [],
-              summary: {},
-              attendance,
-              error: "O SIGAA não exibiu a opção Ver Notas nesta disciplina."
-            });
-            continue;
+          if (quick) {
+            if (!enrollments.size && !activeEnrollment && results.length < initialCourses.length - 1) {
+              // No AVA pode não haver matrícula. Confirmar a sessão antes das demais turmas e no fim.
+              const enrollment = parser.extractEnrollment(await fetchHtml(PORTAL_URL, { signal }));
+              if (!enrollment) throw new Error("O portal não confirmou a matrícula.");
+              remember(enrollment);
+              needsFinalCheck = true;
+            }
+            results.push({ ...fields, attendance });
+          } else {
+            const { gradesHtml, result } = await readGrades(courseHtml, latestHtml, fields, initialCourses, signal);
+            remember(result.enrollment);
+            if (gradesHtml.includes("linkTurma")) latestHtml = gradesHtml;
+            results.push({ ...result, attendance, ...(attendanceError ? { attendanceError } : {}) });
           }
-
-          const gradesHtml = await postJsf(courseHtml, verNotasAction.formId, verNotasAction.params, signal);
-          const parsedGrades = parser.parseGradesPage(gradesHtml, course);
-
-          if (!parsedGrades.tableFound) {
-            results.push({
-              ...parsedGrades.course,
-              periods: [],
-              summary: {},
-              attendance,
-              noGrades: true,
-              noGradesReason: "missing_table",
-              message: "Ainda não há notas lançadas para esta matéria."
-            });
-            continue;
+          // O Portal tem um formulário por turma. No AVA o formTurma muda com a navegação.
+          if (!initial.isPortal && results.length < initialCourses.length) {
+            const next = prepareNavigation(parser, latestHtml, true);
+            if (next.usable) navigation = next;
+            else if (latestHtml !== courseHtml) navigation = prepareNavigation(parser, courseHtml, true);
           }
-
-          if (!parsedGrades.hasGrades) {
-            results.push({
-              ...parsedGrades.course,
-              studentName: parsedGrades.studentName,
-              enrollment: parsedGrades.enrollment,
-              periods: [],
-              summary: {},
-              attendance,
-              noGrades: true,
-              noGradesReason: "empty_table",
-              message: "Ainda não há notas lançadas para esta matéria."
-            });
-            continue;
-          }
-
-          results.push({
-            ...parsedGrades.course,
-            studentName: parsedGrades.studentName,
-            enrollment: parsedGrades.enrollment,
-            periods: parsedGrades.periods,
-            performance: parsedGrades.performance,
-            summary: parsedGrades.summary,
-            attendance,
-            updatedAt: new Date().toISOString()
-          });
         } catch (error) {
-          if (isSessionExpiredError(error) || isAbortError(error)) {
-            throw error;
-          }
-
-          results.push({
-            ...initialCourse,
-            periods: [],
-            summary: {},
-            error: error.message || "Não foi possível buscar as notas desta disciplina."
-          });
+          if (isSessionExpiredError(error) || isAbortError(error)) throw error;
+          results.push({ ...courseFields(initialCourse), periods: [], summary: {}, error: error.message });
         }
-
-        onProgress({
-          phase: "collecting_course",
-          completedCourses: courseIndex + 1,
-          totalCourses: selectedCourses.length,
-          currentCourseName: initialCourse.name || initialCourse.rawTitle || "Disciplina"
-        });
       }
 
-      if (results.every((course) => course.error)) {
+      throwIfAborted(signal);
+      if (results.some((item) => !item.error) && (!enrollments.size || needsFinalCheck)) {
+        // Uma aba aberta pode ser de outra sessão. Nunca deduzir a matrícula a partir do cache.
+        const portal = await fetchHtml(PORTAL_URL, { signal });
+        const finalEnrollment = parser.extractEnrollment(portal);
+        if (!finalEnrollment) enrollments.clear();
+        else remember(finalEnrollment);
+      }
+      if (results.every((item) => item.error) || enrollments.size !== 1 ||
+          (activeEnrollment && !enrollments.has(activeEnrollment))) {
+        const failed = results.every((item) => item.error);
+        const message = !failed
+          ? "Não foi possível confirmar uma única matrícula. Reabra o Portal do Discente e tente novamente."
+          : quick
+            ? "Não foi possível ler Frequência. Tente Atualizar tudo para consultar Ver Notas."
+            : "Não foi possível atualizar nenhuma disciplina. Os dados anteriores foram preservados.";
         return withCollectionReceipt(
-          buildRefreshFailure(
-            previousData,
-            startedAt,
-            "refresh_failed",
-            "Não foi possível atualizar nenhuma disciplina. Os dados anteriores foram preservados.",
-            privacyContext
-          ),
+          buildRefreshFailure(previousData, startedAt, "refresh_failed", message),
           collectionReceipt({
-            attemptedAt: startedAt,
-            outcome: "failed",
-            snapshotAt: previousData?.updatedAt || "",
-            failedCourses: results.map((course) => ({
-              courseId: courseId(course),
-              message: course.error || "Atualização falhou."
-            }))
+            attemptedAt: startedAt, scope, outcome: "failed", snapshotAt: previousData?.updatedAt || "",
+            failedCourses: results.map((course) => ({ courseId: courseId(course), message: course.error || message }))
           })
         );
       }
 
-      const preliminaryData = {
-        ok: true,
-        status: "ok",
-        schemaVersion: 4,
-        needsAcademicModelRefresh: false,
-        updatedAt: new Date().toISOString(),
-        courses: results,
-        errors: results.filter((course) => course.error).length,
-        noGrades: results.filter((course) => course.noGrades).length
-      };
-      const matchingPrevious = await getPreviousForCurrent(
-        previousData,
-        preliminaryData,
-        privacyContext
-      );
-      const courses = results.map((course) => {
-        const previousIndex = globalThis.SigaaSnapshot.findCourseIndex?.(matchingPrevious?.courses || [], course) ?? -1;
-        const previousCourse = previousIndex >= 0 ? matchingPrevious?.courses?.[previousIndex] : null;
-        if (!course.error || !matchingPrevious) {
-          return course;
-        }
-
-        return previousCourse
-          ? { ...previousCourse, stale: true, refreshError: course.error }
-          : course;
+      const [enrollment] = enrollments;
+      for (const course of results) course.enrollment = enrollment;
+      const matchingPrevious = privacyStorage.getMatchingPrevious(previousData, { courses: results });
+      const previousCourses = matchingPrevious?.courses || [];
+      const updatedAt = new Date().toISOString();
+      const courses = quick ? null : results.map((course) => {
+        if (!course.error) return course;
+        const previous = previousCourses.find((item) => item.courseId === course.courseId);
+        return previous ? { ...previous, stale: true, refreshError: course.error } : course;
       });
-      const currentData = {
-        ...preliminaryData,
-        courses,
-        preferences: matchingPrevious?.preferences || previousData?.preferences || {},
-        errors: courses.filter((course) => course.error || course.refreshError).length
-      };
+      const data = quick
+        ? globalThis.SigaaSnapshot.mergeAttendance(matchingPrevious, results, updatedAt)
+        : globalThis.SigaaSnapshot.annotateChanges({
+            ok: true, status: "ok", schemaVersion: 4, needsAcademicModelRefresh: false,
+            updatedAt, courses, preferences: matchingPrevious?.preferences || {},
+            errors: courses.filter((course) => course.error || course.refreshError || course.attendanceError).length,
+            noGrades: courses.filter((course) => course.noGrades).length
+          }, matchingPrevious);
+
       onProgress({
-        phase: "saving",
-        completedCourses: selectedCourses.length,
-        totalCourses: selectedCourses.length,
-        currentCourseName: ""
+        phase: "saving", completedCourses: initialCourses.length,
+        totalCourses: initialCourses.length, currentCourseName: ""
       });
-      const data = globalThis.SigaaSnapshot.annotateChanges(
-        currentData,
-        matchingPrevious
-      );
-
-      const savedData = await persistSuccessfulData(data, privacyContext);
-      const failedCourses = results.filter((course) => course.error).map((course) => ({
-        courseId: courseId(course),
-        message: course.error
-      }));
-      const previousIds = new Set((matchingPrevious?.courses || []).map(courseId));
+      throwIfAborted(signal);
+      const savedData = await persistSuccessfulData(data, privacyContext, previousData);
+      const failedCourses = savedData.courses.filter((course) => course.attendanceError || (!quick && (course.error || course.refreshError)))
+        .map((course) => ({ courseId: courseId(course), message: course.attendanceError || course.error || course.refreshError }));
+      const updatedCourseIds = results.filter((course) => !course.error).map(courseId);
+      const previousIds = new Set(previousCourses.map(courseId));
       return withCollectionReceipt(savedData, collectionReceipt({
-        attemptedAt: startedAt,
-        outcome: failedCourses.length ? "partial" : "complete",
-        scope: "all",
-        snapshotAt: savedData.updatedAt,
-        comparisonBaseAt: matchingPrevious?.updatedAt || "",
-        updatedCourseIds: results.filter((course) => !course.error).map(courseId).filter(Boolean),
-        preservedCourseIds: savedData.courses.filter((course) => course.stale || course.refreshError).map(courseId).filter(Boolean),
-        comparableCourseIds: results.filter((course) => !course.error && previousIds.has(courseId(course))).map(courseId).filter(Boolean),
+        attemptedAt: startedAt, outcome: failedCourses.length ? "partial" : "complete", scope,
+        snapshotAt: updatedAt, comparisonBaseAt: matchingPrevious?.updatedAt || "",
+        updatedCourseIds,
+        preservedCourseIds: previousCourses.map(courseId).filter((id) => !updatedCourseIds.includes(id)),
+        comparableCourseIds: updatedCourseIds.filter((id) => previousIds.has(id)),
         failedCourses
       }));
     } catch (error) {
       if (isSessionExpiredError(error)) {
         return withCollectionReceipt(
-          buildAuthenticationResult(previousData, startedAt, privacyContext),
+          buildAuthenticationResult(previousData, startedAt),
           collectionReceipt({
             attemptedAt: startedAt,
-            outcome: "failed",
+            outcome: "failed", scope,
             snapshotAt: previousData?.updatedAt || "",
             failedCourses: [{ courseId: "", message: "A sessão do SIGAA expirou." }]
           })

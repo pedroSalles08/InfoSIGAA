@@ -11,6 +11,8 @@ const activeTab = {
 };
 let runtimeMessageListener = null;
 let refreshCount = 0;
+let queries = 0;
+let lastOptions;
 let activeFetch = null;
 let lastActivePage = null;
 let tabUpdatedListener = null;
@@ -61,6 +63,7 @@ const chrome = {
   },
   tabs: {
     async query(queryInfo) {
+      queries++;
       return [activeTab];
     },
     async sendMessage(tabId, message) {
@@ -101,6 +104,7 @@ sandbox.InfoSigaaPrivacyStorage = {
 sandbox.SigaaFetcher = {
   refreshAllGrades(activePage, _privacyContext, options = {}) {
     refreshCount += 1;
+    lastOptions = options;
     lastActivePage = activePage;
 
     return new Promise((resolve, reject) => {
@@ -165,8 +169,14 @@ async function run() {
   await request({ type: "acknowledgeRefreshResult", consumer: "dashboard" });
   assert.strictEqual((await request({ type: "getRefreshStatus", consumer: "dashboard" })).response, null);
 
-  const next = requestRefresh();
+  const next = request({ type: "startRefresh", scope: "attendance" });
   await flush();
+  assert.strictEqual(lastOptions.scope, "attendance");
+  const queriesBeforeProgress = queries;
+  for (let i = 0; i < 5; i++) lastOptions.onProgress({ completedCourses: i, totalCourses: 5 });
+  await flush();
+  assert.strictEqual(queries, queriesBeforeProgress);
+  assert.ok(lockMessages.some(({ message }) => message.status?.completedCourses === 4 && message.status.scope === "attendance"));
   assert.strictEqual(refreshCount, 2, "Uma nova coleta manual deve ser possível após a anterior terminar.");
   finishRefresh();
   assert.strictEqual((await next).ok, true);

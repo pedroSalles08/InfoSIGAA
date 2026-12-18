@@ -1,0 +1,168 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const read = (file) => fs.readFileSync("fixtures/" + file + ".html", "utf8");
+const room = read("turma-virtual-fisica");
+const frequency = read("frequencia");
+const grades = read("ver-notas-fisica");
+const portal = read("portal-discente");
+const first = portal.slice(0, portal.indexOf('<form id="form_acessarTurmaVirtualj_id_1"'));
+const url = "https://sig.iffarroupilha.edu.br/sigaa/portais/discente/discente.jsf";
+const timestamp = "2026-04-04T00:00:00Z";
+const enrollment = "0000000000";
+const old = {
+  ok: true, schemaVersion: 4, updatedAt: timestamp, owner: { enrollment },
+  courses: [{
+    courseId: "TEST_TURMA_1", enrollment, name: "FÍSICA", updatedAt: timestamp,
+    performance: { semesters: [{ number: 1, assessments: [{ value: "8,3", changed: true }] }] },
+    periods: [{ name: "1º Semestre", grades: [{ label: "AV", value: "8,3" }] }],
+    summary: { faltas: "4", mediaAnual: "7,5" }, attendance: { faltas: 5, aulasTotal: 120 },
+    changes: [{ field: "prova", currentValue: "8,3" }]
+  }]
+};
+
+function area() {
+  return {
+    values: {}, writes: 0,
+    get(_keys, done) { done(this.values); },
+    set(data, done) { this.writes++; Object.assign(this.values, data); done(); },
+    remove(keys, done) { for (const key of [keys].flat()) delete this.values[key]; done(); }
+  };
+}
+const local = area();
+const session = area();
+global.chrome = { storage: { local, session }, runtime: {} };
+const storage = require("../src/privacy-storage.js");
+const parser = require("../src/sigaa-parser.js");
+const ui = require("../src/ui-model.js");
+require("../src/snapshot.js");
+require("../src/sigaa-fetcher.js");
+const fetcher = global.SigaaFetcher;
+let calls, active = false, gradeParses = 0, portalParses = 0;
+const parseGrades = parser.parseGradesPage;
+const parsePortal = parser.extractPortalCourses;
+parser.parseGradesPage = (...args) => { gradeParses++; return parseGrades(...args); };
+parser.extractPortalCourses = (...args) => { portalParses++; return parsePortal(...args); };
+
+async function run(responses, { scope = "attendance", html = first, context = { mode: "personal" }, signal, onProgress } = {}) {
+  calls = [];
+  let overlap = false;
+  global.fetch = async (target, options) => {
+    if (active) overlap = true;
+    active = true;
+    calls.push({ target, method: options.method, body: options.body });
+    const response = responses.shift();
+    await new Promise((resolve) => setImmediate(resolve));
+    active = false;
+    return { status: 200, ok: true, url: target, text: async () => response || "" };
+  };
+  const result = await fetcher.refreshAllGrades({ url, html }, context, { scope, signal, onProgress });
+  assert.equal(overlap, false);
+  assert.equal(responses.length, 0);
+  return result;
+}
+
+(async () => {
+  local.values[storage.DATA_KEY] = structuredClone(old);
+  const data = await run([room, frequency]);
+  assert.equal(data.collectionReceipt.scope, "attendance");
+  assert.equal(storage.normalizeCollectionReceipt(data.collectionReceipt).scope, "attendance");
+  assert.equal(data.collectionReceipt.outcome, "complete");
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((call) => call.method === "POST" && !call.body.has("formMenu:verNotas")));
+  assert.ok(calls[1].body.has("formMenu:frequencia"));
+  assert.equal(gradeParses, 0);
+  assert.equal(portalParses, 1);
+  assert.equal(data.gradesUpdatedAt, timestamp);
+  for (const field of ["performance", "periods", "summary", "changes", "updatedAt"]) {
+    assert.deepEqual(data.courses[0][field], old.courses[0][field]);
+  }
+  assert.equal(data.courses[0].attendance.faltas, 6);
+  const bulletin = ui.getCollectionView(data, data.collectionReceipt);
+  assert.deepEqual(bulletin.changes.map((entry) => entry.change.field), ["attendance:faltas"]);
+  assert.doesNotMatch(JSON.stringify(data), /javax.faces|TEST_VIEW_STATE|formMenu|<html/);
+
+  const writes = local.writes;
+  const wrong = frequency.replace("99990001", "99990002");
+  for (const responses of [
+    [room, wrong], [room.replace('>FÍSICA<', '>HISTÓRIA<')],
+    [room, "<p>Total de faltas: 5</p>"], [room, frequency.replace("6</p>", "--</p>")],
+    [room, frequency.replace(enrollment, ""), "<p>Portal sem matrícula</p>"],
+    [room, "<p>Sessão expirada</p>"]
+  ]) {
+    const failure = await run(responses);
+    assert.equal(failure.ok, false);
+    assert.equal(local.writes, writes);
+    assert.equal(local.values[storage.DATA_KEY].courses[0].attendance.faltas, 6);
+  }
+  const controller = new AbortController();
+  await assert.rejects(run([room, frequency], { signal: controller.signal, onProgress(progress) {
+    if (progress.phase === "saving") controller.abort();
+  } }), { name: "AbortError" });
+  assert.equal(local.writes, writes);
+  const mixed = await run([room, frequency.replace(enrollment, "00000000")], {
+    html: first + "<p>Matrícula: 0000000000</p>"
+  });
+  assert.equal(mixed.ok, false);
+  assert.equal(local.writes, writes);
+
+  const noId = frequency.replace(enrollment, "");
+  const checked = await run([room, noId, "<p>Matrícula: 0000000000</p>"]);
+  assert.equal(checked.ok, true);
+  assert.equal(calls.at(-1).target, url);
+  const partial = await run([room, wrong, room.replaceAll("FÍSICA", "PROGRAMAÇÃO WEB II").replaceAll("99990001", "99990002"),
+    frequency.replaceAll("FÍSICA", "PROGRAMAÇÃO WEB II").replaceAll("99990001", "99990002"), "<p>erro</p>"], { html: portal });
+  assert.equal(partial.collectionReceipt.outcome, "partial");
+  assert.equal(partial.courses[0].stale, true);
+  assert.equal(partial.courses[0].attendance.faltas, 6);
+  assert.deepEqual(partial.courses[0].performance, old.courses[0].performance);
+  assert.equal(partial.courses[1].gradesPending, true);
+  assert.equal(gradeParses, 0);
+
+  await storage.saveSimulationSettings({ mode: "personal" }, {
+    byYearAndCourse: { "2026:TEST_TURMA_1": { composition: "sum", target: 8 } }
+  });
+  const changed = await run([room, frequency.replace(enrollment, "00000000")]);
+  assert.equal(changed.owner.enrollment, "00000000");
+  assert.equal(changed.courses.length, 1);
+  assert.deepEqual(changed.courses[0].summary, {});
+  assert.equal(changed.courses[0].performance, null);
+  assert.equal(changed.gradesUpdatedAt, "");
+  assert.deepEqual((await storage.loadSimulationSettings({ mode: "personal" })).byYearAndCourse, {});
+  assert.equal(storage.extractOwner({ owner: { enrollment }, courses: [{ enrollment: "00000000" }] }), null);
+  const before = local.writes;
+  for (const incognito of [false, true]) {
+    await run([room, frequency], { context: { mode: incognito ? "personal" : "public", incognito } });
+    const key = storage.SESSION_DATA_PREFIX + (incognito ? "incognito" : "regular");
+    assert.equal(session.values[key].owner.enrollment, enrollment);
+    assert.equal(local.writes, before);
+  }
+
+  // Mesmo formulário do AVA com novos ViewStates e comandos a cada navegação.
+  const nextRoom = room.replaceAll("TEST_VIEW_STATE", "TEST_VIEW_STATE_2")
+    .replaceAll("entrar2", "novaAcao");
+  const secondRoom = room.replace(">FÍSICA<", ">PROGRAMAÇÃO WEB II<")
+    .replace(">99990001<", ">99990002<").replaceAll("TEST_VIEW_STATE", "TEST_VIEW_STATE_3");
+  const thirdRoom = room.replace(">FÍSICA<", ">LÍNGUA PORTUGUESA E LITERATURA<").replace(">99990001<", ">99990003<");
+  const secondFrequency = frequency.replace("FÍSICA", "PROGRAMAÇÃO WEB II").replace("99990001", "99990002");
+  const thirdFrequency = frequency.replace("FÍSICA", "LÍNGUA PORTUGUESA E LITERATURA").replace("99990001", "99990003");
+  const ava = await run([nextRoom, frequency, secondRoom, secondFrequency, thirdRoom, thirdFrequency], { html: room });
+  assert.equal(ava.collectionReceipt.outcome, "complete");
+  assert.equal(calls.length, 6);
+  assert.equal(calls[2].body.get("javax.faces.ViewState"), "TEST_VIEW_STATE_2");
+  assert.equal(calls[2].body.get("formTurma:novaAcao"), "formTurma:novaAcao");
+  assert.equal(calls[4].body.get("javax.faces.ViewState"), "TEST_VIEW_STATE_3");
+  assert.equal(gradeParses, 0);
+
+  const full = await run([room, frequency, grades], { scope: "all" });
+  assert.equal(full.courses[0].summary.faltas, "4");
+  assert.equal(full.courses[0].attendance.faltas, 6);
+  assert.equal(full.collectionReceipt.outcome, "complete");
+  assert.equal(gradeParses, 1);
+  const fallback = await run([room, frequency.replace("6</p>", "--</p>"), grades], { scope: "all" });
+  assert.equal(fallback.collectionReceipt.outcome, "partial");
+  assert.equal(ui.getCourseView(fallback.courses[0]).attendance.source, "grades");
+  assert.equal(fallback.courses[0].summary.faltas, "4");
+  const rejected = await run([room, frequency, grades.replace("99990001", "99990002")], { scope: "all" });
+  assert.equal(rejected.ok, false);
+  console.log("attendance-fetch-smoke-ok");
+})().catch((error) => { console.error(error); process.exitCode = 1; });

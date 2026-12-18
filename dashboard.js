@@ -2,11 +2,13 @@
   "use strict";
 
   const PORTAL_URL = "https://sig.iffarroupilha.edu.br/sigaa/portais/discente/discente.jsf";
+  const attendanceUi = globalThis.InfoSigaaAttendanceUi;
   const model = globalThis.InfoSigaaAcademicModel;
   const uiFormat = globalThis.InfoSigaaUiFormat;
   const uiModel = globalThis.InfoSigaaUiModel;
   const storage = globalThis.InfoSigaaPrivacyStorage;
   const elements = Object.fromEntries([
+    "attendance-section", "attendance-overview", "attendance-filter", "course-order", "refresh-attendance", "grades-date",
     "last-attempt", "privacy-mode", "refresh", "cancel-refresh", "open-sigaa", "status",
     "collection-bulletin", "semester-focus", "course-search", "course-count", "focus-column-label", "courses"
   ].map((id) => [id, document.getElementById(id)]));
@@ -96,14 +98,16 @@
     if (view.comparisonBaseAt) {
       meta.append(create("strong", "", "Comparação"), create("p", "", `Desde ${formatDate(view.comparisonBaseAt)}`));
     }
-    summary.append(state, meta);
+    summary.append(state);
+    if (timestamp) summary.append(meta);
     bulletin.replaceChildren(summary);
 
     const details = create("div", "bulletin-details");
     if (view.preservedCourses.length) {
       const preserved = create("ul", "preserved-list");
       view.preservedCourses.forEach((course) => {
-        const date = course.updatedAt ? ` · dados de ${formatDate(course.updatedAt)}` : "";
+        const timestamp = collectionReceipt?.scope === "attendance" ? course.attendance?.updatedAt : course.updatedAt;
+        const date = timestamp ? ` · dados de ${formatDate(timestamp)}` : "";
         preserved.appendChild(create("li", "", `${uiModel.courseName(course)}${date}`));
       });
       details.appendChild(preserved);
@@ -115,7 +119,7 @@
       const failed = create("ul", "preserved-list");
       failedWithoutPreserved.forEach((failure) => {
         const name = failure.course ? uiModel.courseName(failure.course) : "Coleta";
-        failed.appendChild(create("li", "", `${name} · atualização falhou`));
+        failed.appendChild(create("li", "", `${name} · ${failure.message || "atualização falhou"}`));
       });
       details.appendChild(failed);
     }
@@ -152,15 +156,19 @@
   }
 
   function rowState(course, view) {
+    if (course.attendanceError && !course.error && collectionReceipt?.outcome !== "failed") {
+      return { text: course.stale ? "Frequência anterior" : "Falha em Frequência", tone: "warning", className: "has-exception" };
+    }
     const receiptFailed = collectionReceipt?.outcome === "failed" ||
       (collectionReceipt?.failedCourses || []).some((item) => item.courseId && item.courseId === courseKey(course));
     const preserved = collectionReceipt?.preservedCourseIds?.includes(courseKey(course)) || view.state === "stale";
     if (receiptFailed || view.state === "error") {
-      const age = course.updatedAt ? ` · dados de ${formatDate(course.updatedAt)}` : "";
+      const date = collectionReceipt?.scope === "attendance" ? course.attendance?.updatedAt : course.updatedAt;
+      const age = date ? ` · dados de ${formatDate(date)}` : "";
       return { text: `Atualização falhou${age}`, tone: "danger", className: "has-error" };
     }
     if (preserved) return { text: `Dados de ${formatDate(course.updatedAt)}`, tone: "warning", className: "has-exception" };
-    if (view.hasRecentChange) return { text: "Mudança", tone: "change", className: "" };
+    if (course.frequencyChange || (collectionReceipt?.scope !== "attendance" && view.hasRecentChange)) return { text: "Mudança", tone: "change", className: "" };
     const situation = uiModel.availabilityText(view.situation);
     if (view.situation?.availability === "available" && !uiModel.isCommonSituation(view.situation)) {
       return { text: situation, tone: "", className: "" };
@@ -197,13 +205,15 @@
     detail.setAttribute("aria-label", `Detalhes de ${view.name}`);
     const inner = create("div", "detail-inner");
     const state = rowState(course, view);
-    if (state.tone === "warning" || state.tone === "danger") {
+    if (!course.attendanceError && (state.tone === "warning" || state.tone === "danger")) {
       const message = state.tone === "danger"
         ? `${state.text}. ${view.stateMessage || "Os dados anteriores foram preservados quando disponíveis."}`
         : `${state.text}. ${view.stateMessage || "Esta disciplina não foi substituída pela coleta mais recente."}`;
       inner.appendChild(create("p", "course-notice", message));
     }
 
+    const attendanceColumn = create("div", "detail-section");
+    attendanceColumn.append(create("p", "detail-label", "Faltas por fonte"), attendanceUi.detail(view));
     const performance = view.performance;
     const focus = focusSemester();
     const other = focus === 1 ? 2 : 1;
@@ -212,7 +222,9 @@
     const performanceColumn = create("div", "detail-section");
     performanceColumn.appendChild(create("p", "detail-label", `Avaliações do ${focus}º semestre`));
     const assessments = create("div", "assessment-list");
-    if (!(focusedSemester.assessments || []).length) {
+    if (course.gradesPending) {
+      assessments.appendChild(create("p", "empty-state", "Use Atualizar tudo para consultar as notas."));
+    } else if (!(focusedSemester.assessments || []).length) {
       assessments.appendChild(create("p", "empty-state", "Nenhuma avaliação informada para este semestre."));
     } else {
       focusedSemester.assessments.forEach((assessment) => {
@@ -236,19 +248,11 @@
     if (view.exam && view.exam.availability !== "not_exposed") {
       factsColumn.appendChild(factRow("Nota do exame no SIGAA", view.exam));
     }
-    const attendance = view.attendance || {};
-    const absences = Number.isFinite(attendance.faltas) ? formatNumber(attendance.faltas, 2) : "Ainda não informado";
-    const hasTaught = Number.isFinite(attendance.aulasMinistradas);
-    const hasTotal = Number.isFinite(attendance.aulasTotal);
-    const attendanceText = hasTaught && hasTotal
-      ? `${absences} faltas registradas · ${formatNumber(attendance.aulasMinistradas, 2)} aulas ministradas de ${formatNumber(attendance.aulasTotal, 2)} previstas.`
-      : `${absences} faltas registradas · aulas ministradas ou previstas não disponíveis.`;
-    factsColumn.appendChild(create("p", "attendance-fact", attendanceText));
     const simulate = create("button", "simulate-button", simulatorCourseId === courseKey(course) ? "Fechar simulação" : "Simular");
     simulate.type = "button";
     simulate.dataset.simulateCourse = courseKey(course);
     factsColumn.appendChild(simulate);
-    inner.append(performanceColumn, factsColumn);
+    inner.append(attendanceColumn, performanceColumn, factsColumn);
     detail.appendChild(inner);
     if (simulatorCourseId === courseKey(course)) detail.appendChild(renderSimulator(course, view));
     return detail;
@@ -379,7 +383,7 @@
     const type = root.querySelector("[data-composition]")?.value || "simple";
     const target = parseDecimal(root.querySelector("[data-scenario-target]")?.value);
     const values = rows.map((row) => parseDecimal(row.querySelector("[data-scenario-value]")?.value));
-    const weights = rows.map((row) => parseDecimal(row.querySelector("[data-scenario-weight]")?.value) ?? 1);
+    const weights = rows.map((row) => parseDecimal(row.querySelector("[data-scenario-weight]")?.value));
     const blankIndexes = values.map((value, index) => value == null ? index : -1).filter((index) => index >= 0);
     if (!rows.length) {
       output.textContent = "Adicione uma avaliação para montar o cenário.";
@@ -389,11 +393,11 @@
       output.textContent = "Informe uma meta da simulação entre 0 e 10.";
       return;
     }
-    if (values.some((value) => value != null && (value < 0 || value > 10))) {
+    if (values.some((value, index) => value == null ? rows[index].querySelector("[data-scenario-value]").value.trim() : value < 0 || value > 10)) {
       output.textContent = "Use valores de avaliação entre 0 e 10.";
       return;
     }
-    if (type === "weighted" && (!weights.reduce((sum, weight) => sum + weight, 0) || weights.some((weight) => weight < 0))) {
+    if (type === "weighted" && (!weights.reduce((sum, weight) => sum + weight, 0) || weights.some((weight) => weight == null || weight < 0))) {
       output.textContent = "Informe pesos válidos para a média ponderada.";
       return;
     }
@@ -411,7 +415,9 @@
         : type === "weighted"
           ? (target * weightTotal - weightedKnown) / weights[blank]
           : target * values.length - knownSum;
-      output.textContent = `Para atingir a meta ${formatNumber(target)} neste cenário, a próxima avaliação precisaria ser ${formatNumber(required, 2)}.`;
+      output.textContent = required <= 0
+        ? "A meta já seria atingida com zero na avaliação em branco."
+        : `Para atingir a meta ${formatNumber(target)} neste cenário, a avaliação em branco precisaria ser ${formatNumber(required, 2)}${required > 10 ? ", acima de 10" : ""}.`;
       return;
     }
     if (blankIndexes.length) {
@@ -475,12 +481,15 @@
       list.appendChild(row);
     });
     form.appendChild(list);
+    const reset = create("button", "secondary-button", "Descartar hipóteses");
+    reset.type = "button";
+    reset.dataset.resetScenario = courseKey(course);
     const add = create("button", "secondary-button", "Adicionar próxima avaliação");
     add.type = "button";
     add.dataset.addHypothetical = courseKey(course);
     const output = create("output", "simulation-output");
     output.dataset.scenarioOutput = "true";
-    form.append(add, output, create("p", "simulation-note", `Composição usada neste cenário: ${composition.options[composition.selectedIndex].text.toLocaleLowerCase("pt-BR")}. O InfoSIGAA não obteve essa fórmula do SIGAA.`));
+    form.append(add, reset, output, create("p", "simulation-note", `Composição usada neste cenário: ${composition.options[composition.selectedIndex].text.toLocaleLowerCase("pt-BR")}. O InfoSIGAA não obteve essa fórmula do SIGAA.`));
     queueMicrotask(() => calculateScenario(form));
     return form;
   }
@@ -497,7 +506,9 @@
 
   function renderCourses() {
     const courses = currentData?.courses || [];
-    const filtered = uiModel.filterCourses(courses, { query: searchQuery });
+    const filtered = uiModel.filterCourses(courses, {
+      query: searchQuery, filter: elements["attendance-filter"].value, order: elements["course-order"].value
+    });
     elements["course-count"].textContent = filtered.length === courses.length
       ? `${courses.length} ${courses.length === 1 ? "disciplina" : "disciplinas"}`
       : `${filtered.length} de ${courses.length}`;
@@ -520,9 +531,9 @@
       if (course.code) name.appendChild(create("span", "course-code", String(course.code)));
       row.append(
         name,
+        attendanceUi.comparison(view),
         rowMetric(`Resultado S${focusSemester()}`, view.focusResult, true),
         rowMetric("Média anual no SIGAA", view.annualAverage),
-        rowMetric("Faltas no SIGAA", Number.isFinite(view.attendance?.faltas) ? formatNumber(view.attendance.faltas, 2) : null),
         create("span", `row-state ${state.tone}`.trim(), state.text)
       );
       const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -536,13 +547,9 @@
       fragment.appendChild(item);
     });
     elements.courses.replaceChildren(fragment);
-    if (!courses.length) {
+    if (courses.length && !filtered.length) {
       const empty = create("div", "empty-state");
-      empty.append(create("strong", "", "Nenhuma disciplina disponível"), create("span", "", "Atualize os dados depois de entrar no SIGAA."));
-      elements.courses.appendChild(empty);
-    } else if (!filtered.length) {
-      const empty = create("div", "empty-state");
-      empty.append(create("strong", "", "Nenhuma disciplina encontrada"), create("span", "", "Tente outro nome ou código."));
+      empty.append(create("strong", "", "Nenhuma disciplina encontrada"), create("span", "", "Tente outro nome, código ou filtro."));
       elements.courses.appendChild(empty);
     }
   }
@@ -555,28 +562,43 @@
     elements["last-attempt"].textContent = formattedAttempt
       ? `${collectionReceipt ? "Tentativa" : "Dados"} em ${formattedAttempt}`
       : "Nenhuma coleta";
+    const courses = currentData?.courses || [];
+    document.querySelector(".courses-section").hidden = !courses.length;
+    elements["attendance-section"].hidden = !courses.length;
+    attendanceUi.summary(elements["attendance-overview"], courses);
+    const gradesAt = currentData?.gradesUpdatedAt ?? currentData?.updatedAt;
+    elements["grades-date"].textContent = gradesAt ? `Última consulta de notas em ${formatDateTime(gradesAt)}` : "Notas não consultadas";
     renderBulletin();
     renderCourses();
     if (currentData?.needsAcademicModelRefresh) setStatus("Atualize os dados para organizar avaliações e resultados semestrais.", "warning");
   }
 
   async function loadData() {
+    const previous = currentData;
     [currentData, uiPreferences, collectionReceipt, simulationSettings] = await Promise.all([
       storage.loadData(privacyContext),
       storage.getUiPreferences(),
       storage.loadCollectionReceipt(privacyContext),
       storage.loadSimulationSettings(privacyContext)
     ]);
+    if (previous && (!currentData || storage.extractOwner(previous)?.enrollment !== storage.extractOwner(currentData)?.enrollment)) {
+      expandedCourseId = "";
+      simulatorCourseId = "";
+      scenarioDrafts.clear();
+      elements["course-search"].value = searchQuery = "";
+      elements["attendance-filter"].value = "all";
+    }
     renderAll();
   }
 
   async function syncRefresh() {
     const refreshStatus = await chrome.runtime.sendMessage({ type: "getRefreshStatus", consumer: "dashboard" });
-    elements.refresh.disabled = Boolean(refreshStatus?.running);
+    elements.refresh.disabled = elements["refresh-attendance"].disabled = Boolean(refreshStatus?.running);
     elements["cancel-refresh"].hidden = !refreshStatus?.running;
     if (refreshStatus?.running) {
       const progress = refreshStatus.totalCourses ? `${refreshStatus.completedCourses} de ${refreshStatus.totalCourses}` : "";
-      setStatus([refreshStatus.currentCourseName || "Atualizando dados", progress].filter(Boolean).join(" · "));
+      const task = refreshStatus.scope === "attendance" ? "Atualizando faltas" : "Atualizando dados";
+      setStatus([task, refreshStatus.currentCourseName, progress].filter(Boolean).join(" · "));
       return;
     }
     clearInterval(refreshTimer);
@@ -586,9 +608,7 @@
       setStatus(refreshStatus.response.error, "warning");
     } else if (refreshStatus?.response?.data && !refreshStatus.response.data.ok) {
       setStatus(refreshStatus.response.data.message || "Não foi possível atualizar os dados.", "warning");
-    } else if (!currentData) {
-      setStatus("Entre no SIGAA e clique em Atualizar.");
-    } else {
+    } else if (!currentData?.needsAcademicModelRefresh) {
       setStatus();
     }
     if (refreshStatus?.response) chrome.runtime.sendMessage({ type: "acknowledgeRefreshResult", consumer: "dashboard" }).catch(() => {});
@@ -603,6 +623,8 @@
     if (!id) return;
     searchQuery = "";
     elements["course-search"].value = "";
+    elements["attendance-filter"].value = "all";
+    scenarioDrafts.clear();
     expandedCourseId = id;
     simulatorCourseId = "";
     renderCourses();
@@ -634,10 +656,10 @@
     const toggle = event.target.closest("[data-toggle-course]");
     if (toggle) {
       const id = toggle.dataset.toggleCourse;
+      scenarioDrafts.clear();
       if (expandedCourseId === id) {
         expandedCourseId = "";
         simulatorCourseId = "";
-        scenarioDrafts.delete(id);
       } else {
         expandedCourseId = id;
         simulatorCourseId = "";
@@ -649,9 +671,11 @@
     const simulate = event.target.closest("[data-simulate-course]");
     if (simulate) {
       simulatorCourseId = simulatorCourseId === simulate.dataset.simulateCourse ? "" : simulate.dataset.simulateCourse;
+      if (!simulatorCourseId) scenarioDrafts.clear();
       simulatorMode = "annual";
       renderCourses();
       focusRenderedCourse(simulate.dataset.simulateCourse, "[data-simulate-course]");
+      if (simulatorCourseId) elements.courses.querySelector(".simulator")?.scrollIntoView({ block: "nearest" });
       return;
     }
     const mode = event.target.closest("[data-simulator-mode]");
@@ -659,6 +683,13 @@
       simulatorMode = mode.dataset.simulatorMode;
       renderCourses();
       focusRenderedCourse(simulatorCourseId, `[data-simulator-mode="${simulatorMode}"]`);
+      return;
+    }
+    const reset = event.target.closest("[data-reset-scenario]");
+    if (reset) {
+      scenarioDrafts.delete(reset.dataset.resetScenario);
+      renderCourses();
+      focusRenderedCourse(reset.dataset.resetScenario, "[data-reset-scenario]");
       return;
     }
     const add = event.target.closest("[data-add-hypothetical]");
@@ -672,6 +703,7 @@
     }
   });
 
+  elements.courses.addEventListener("submit", (event) => event.preventDefault());
   elements.courses.addEventListener("input", (event) => {
     const simulator = event.target.closest("[data-simulator]");
     if (!simulator) return;
@@ -736,16 +768,34 @@
     }).catch(() => setStatus("Não foi possível salvar o semestre em foco.", "warning"));
   });
 
-  elements.refresh.addEventListener("click", () => {
-    elements.refresh.disabled = true;
-    chrome.runtime.sendMessage({ type: "startRefresh", scope: "all" }).catch((error) => setStatus(error.message, "warning"));
+  elements["attendance-filter"].addEventListener("change", renderCourses);
+  elements["course-order"].addEventListener("change", renderCourses);
+  function refresh(options) {
+    elements.refresh.disabled = elements["refresh-attendance"].disabled = true;
+    chrome.runtime.sendMessage({ type: "startRefresh", ...options }).catch((error) => {
+      elements.refresh.disabled = elements["refresh-attendance"].disabled = false;
+      setStatus(error.message, "warning");
+    });
     startPolling();
-  });
+  }
+  elements.refresh.addEventListener("click", () => refresh({ scope: "all" }));
+  elements["refresh-attendance"].addEventListener("click", () => refresh({ scope: "attendance" }));
   elements["cancel-refresh"].addEventListener("click", () => chrome.runtime.sendMessage({ type: "cancelRefresh" }).catch(() => {}));
   elements["open-sigaa"].addEventListener("click", () => chrome.tabs.create({ url: PORTAL_URL }));
 
+  async function readPrivacyContext() {
+    privacyContext = await storage.getContext({ incognito: Boolean(chrome.extension?.inIncognitoContext) });
+    elements["privacy-mode"].textContent = privacyContext.mode === storage.PUBLIC_MODE ? "Modo compartilhado" : "Modo pessoal";
+  }
+
   chrome.storage?.onChanged?.addListener((changes, areaName) => {
+    if (changes[storage.PRIVACY_KEY]) {
+      readPrivacyContext().then(loadData).catch((error) => setStatus(error.message, "warning"));
+      return;
+    }
     const relevant = changes[storage.UI_PREFERENCES_KEY] ||
+      changes[storage.DATA_KEY] ||
+      Object.keys(changes).some((key) => key.startsWith(storage.SESSION_DATA_PREFIX)) ||
       changes[storage.COLLECTION_RECEIPT_KEY] ||
       Object.keys(changes).some((key) => key.startsWith(storage.SESSION_COLLECTION_RECEIPT_PREFIX));
     if (!relevant || !["local", "session"].includes(areaName)) return;
@@ -759,9 +809,7 @@
   });
 
   (async () => {
-    const incognito = Boolean(chrome.extension?.inIncognitoContext);
-    privacyContext = await storage.getContext({ incognito });
-    elements["privacy-mode"].textContent = privacyContext.mode === storage.PUBLIC_MODE ? "Modo compartilhado" : "Modo pessoal";
+    await readPrivacyContext();
     await loadData();
     startPolling();
   })().catch((error) => setStatus(error.message || "Não foi possível abrir o dashboard.", "warning"));

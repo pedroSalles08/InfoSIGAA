@@ -50,7 +50,7 @@ function buildCourses() {
       recentChangeStatus: "changed",
       changes: [{ field: "Prova 2", previousValue: "6,5", currentValue: "8,5" }],
       summary: { faltas: "8", mediaAnual: "7,7", situacao: "Cursando" },
-      attendance: { aulasMinistradas: 74, aulasTotal: 120, percentualCargaMinistrada: 61.7 },
+      attendance: { faltas: 10, details: [{ date: "22/04/2026", faltas: 2 }], aulasMinistradas: 74, aulasTotal: 120, percentualCargaMinistrada: 61.7 },
       performance: performance({
         firstResult: 7.2,
         secondResult: 8.1,
@@ -77,7 +77,7 @@ function buildCourses() {
       teachers: ["Carlos Henrique da Silva", "Ana Beatriz Monteiro"],
       recentChangeStatus: "unchanged",
       summary: { faltas: "3", mediaAnual: "8,9", situacao: "Cursando" },
-      attendance: { aulasMinistradas: 64, aulasTotal: 96, percentualCargaMinistrada: 66.7 },
+      attendance: { faltas: 24, aulasMinistradas: 64, aulasTotal: 96, percentualCargaMinistrada: 66.7 },
       performance: performance({
         firstResult: 9.1,
         secondResult: 8.7,
@@ -170,7 +170,11 @@ function buildMockScript(state) {
     "infosigaa:privacy:v1": { deviceMode: "personal", onboardingVersion: 1 },
     "infosigaa:ui-preferences:v1": { semesterFocusByYear: { 2026: 0 } },
   };
-  const runtimeStatus = state === "refreshing"
+  if (state === "empty") delete localData["sigaa-grade-monitor:data:v4"];
+  if (state === "complete") localData["sigaa-grade-monitor:data:v4"].courses = buildCourses().filter((item) => !item.error && !item.stale);
+  const runtimeStatus = state === "error" ? { running: false, response: { ok: true, data: {
+    status: "session_expired", message: "Sua sessão expirou.", cachedData: localData["sigaa-grade-monitor:data:v4"]
+  } } } : state === "refreshing"
     ? { running: true, completedCourses: 2, totalCourses: 6, currentCourseName: "Química Geral" }
     : { running: false };
 
@@ -218,7 +222,7 @@ function buildMockScript(state) {
             let result;
             if (message?.type === "getRefreshStatus") result = refreshStatus;
             else if (message?.type === "startRefresh") {
-              refreshStatus = { running: true, completedCourses: 0, totalCourses: 6, currentCourseName: "Física II" };
+              refreshStatus = { running: true, scope: message.scope, completedCourses: 0, totalCourses: 6, currentCourseName: "Física II" };
               emitRefresh();
               result = { ok: true };
             } else if (message?.type === "cancelRefresh") {
@@ -242,7 +246,7 @@ function buildMockScript(state) {
             callback?.(result);
             return callback ? undefined : Promise.resolve(result);
           },
-          update(_id, _options, callback) {
+          create(_options, callback) {
             callback?.();
             return callback ? undefined : Promise.resolve();
           },
@@ -269,7 +273,7 @@ const server = http.createServer((request, response) => {
   const relativePath = requestUrl.pathname === "/" ? "popup.html" : decodeURIComponent(requestUrl.pathname.slice(1));
   const filePath = path.resolve(ROOT, relativePath);
 
-  if (path.relative(ROOT, filePath).startsWith("..") || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  if (!/^(popup\.(html|js|css)|src\/[a-z-]+\.(js|css))$/.test(relativePath) || path.relative(ROOT, filePath).startsWith("..") || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     response.writeHead(404);
     response.end("Not found");
     return;

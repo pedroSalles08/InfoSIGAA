@@ -42,7 +42,7 @@ const portalHtml = `
 `;
 const courseHtml = fs.readFileSync("fixtures/turma-virtual-fisica.html", "utf8");
 const requests = [];
-const responses = [courseHtml, courseHtml, gradesHtml];
+const responses = [courseHtml, fs.readFileSync("fixtures/frequencia.html", "utf8"), gradesHtml];
 
 global.fetch = async (url, options = {}) => {
   requests.push({ url, method: options.method || "GET", body: String(options.body || "") });
@@ -69,7 +69,7 @@ async function run() {
   assert.strictEqual(result.courses.length, 1);
   assert.strictEqual(result.courses[0].teachers, undefined);
   assert.strictEqual(savedData.courses[0].teachers, undefined);
-  assert.strictEqual(requests.length, 3, "A coleta não deve abrir o atestado de matrícula nem a frequência diária.");
+  assert.strictEqual(requests.length, 3, "A coleta deve abrir turma, frequência e notas, sem atestado ou GET redundante.");
   assert.doesNotMatch(requests.map((request) => request.body).join("\n"), /jscook_action=menu_test/);
   assert.strictEqual(responses.length, 0);
 

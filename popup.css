@@ -222,25 +222,6 @@ button:disabled {
   font-size: 11px;
 }
 
-.cancel-refresh-button {
-  width: auto;
-  padding-inline: 8px;
-  color: var(--danger);
-  font-size: 11px;
-}
-
-#refresh-button.is-refreshing .icon-refresh,
-#refresh-button:disabled .icon-refresh {
-  animation: refresh-icon-spin 0.85s linear infinite;
-  color: var(--text-strong);
-}
-
-@keyframes refresh-icon-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .status {
   margin: 0 0 var(--space-4);
   padding: 0;
@@ -623,10 +604,6 @@ button:disabled {
   background: var(--info);
 }
 
-.status-chip.absence::before {
-  background: var(--warning);
-}
-
 .status-chip.error::before {
   background: var(--danger);
 }
@@ -782,7 +759,7 @@ button:disabled {
 }
 
 .semester-focus-control select {
-  width: 112px;
+  width: 128px;
   height: 36px;
   min-height: 36px;
   padding: 12px 24px 2px 8px;
@@ -803,21 +780,6 @@ button:disabled {
   border-color: var(--border-strong);
   background: var(--surface-hover);
 }
-
-.popup-issues {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 9px 11px;
-  border: 1px solid rgb(239 119 119 / 28%);
-  border-radius: var(--radius-control);
-  background: rgb(239 119 119 / 8%);
-  color: var(--muted);
-  font-size: 11px;
-  list-style: none;
-}
-
-.popup-issues strong { color: var(--text); }
 
 .course {
   --course-state: var(--muted-soft);
@@ -886,14 +848,6 @@ button:disabled {
   font-weight: 680;
   line-height: 1.3;
   letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-}
-
-.course-teacher {
-  margin: 2px 0 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
@@ -1624,3 +1578,28 @@ button:disabled {
     animation-iteration-count: 1 !important;
   }
 }
+
+.popup-navigation, .refresh-actions, .view-switch { display: flex; align-items: center; gap: 7px; }
+.popup-navigation, .refresh-actions, #overview { margin-bottom: 10px; }
+.view-switch { flex: 1; padding: 3px; gap: 3px; border-radius: var(--radius-control); background: var(--surface); }
+.view-switch button, .refresh-actions button { flex: 1; font-size: 12px; }
+.view-switch button { min-height: 28px; border: 0; background: transparent; color: var(--muted); }
+.view-switch button[aria-pressed="true"], .view-switch button:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-strong); }
+.refresh-actions button { min-height: 35px; }
+.absence-summary { padding: 12px; font-size: 11.5px; }
+.absence-count strong { font-size: 26px; }
+.absence-sources { font-size: 11px; }
+#bar-note { margin: -2px 0 8px; color: var(--muted); font-size: 11px; }
+.courses:has(.absence-course) { gap: 0; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
+.absence-course { min-width: 0; }
+.absence-course + .absence-course { border-top: 1px solid var(--border); }
+.absence-toggle { display: grid; gap: 4px; width: 100%; padding: 9px 12px; background: transparent; color: var(--text); border: 0; text-align: left; }
+.absence-toggle:hover:not(:disabled), .absence-toggle[aria-expanded="true"] { background: var(--surface-muted); }
+.absence-name { display: flex; justify-content: space-between; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+.absence-name::after { content: ""; width: 6px; height: 6px; flex: none; margin-right: 3px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.absence-toggle[aria-expanded="true"] .absence-name::after { transform: rotate(225deg); }
+.absence-detail { padding: 0 12px 10px; background: var(--surface-muted); }
+.header-meta, .attendance-grid, .grade, .summary-grid { font-variant-numeric: tabular-nums; }
+.summary-section .grades { display: flex; flex-wrap: wrap; }
+.summary-section .grade.inline-grade { flex-wrap: wrap; }
+.summary-section + .period { margin-top: 10px; }

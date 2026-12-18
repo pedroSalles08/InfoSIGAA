@@ -6,6 +6,7 @@
     <title>Dashboard · InfoSIGAA</title>
     <link rel="icon" href="icons/icon-32.png">
     <link rel="stylesheet" href="src/ui-tokens.css">
+    <link rel="stylesheet" href="src/attendance-ui.css">
     <link rel="stylesheet" href="dashboard.css">
   </head>
   <body>
@@ -20,7 +21,8 @@
           <span id="privacy-mode" class="privacy-mode"></span>
           <button id="open-sigaa" class="secondary-button" type="button">Abrir SIGAA</button>
           <button id="cancel-refresh" class="secondary-button danger-text" type="button" hidden>Cancelar</button>
-          <button id="refresh" type="button">Atualizar</button>
+          <button id="refresh" class="secondary-button" type="button">Atualizar tudo</button>
+          <button id="refresh-attendance" type="button">Atualizar faltas</button>
         </div>
       </div>
     </header>
@@ -29,10 +31,17 @@
       <section id="status" class="status" aria-live="polite" hidden></section>
 
       <section aria-labelledby="collection-title">
-        <div class="section-heading">
-          <div><p class="eyebrow">Boletim da coleta</p><h1 id="collection-title">Estado dos dados</h1></div>
-        </div>
+        <h2 id="collection-title" class="eyebrow">Boletim da coleta</h2>
         <div id="collection-bulletin" class="collection-bulletin"></div>
+      </section>
+
+      <section id="attendance-section" aria-labelledby="attendance-title" hidden>
+        <div class="section-heading">
+          <h1 id="attendance-title">Faltas e frequência</h1>
+          <span id="grades-date"></span>
+        </div>
+        <div id="attendance-overview"></div>
+        <p class="attendance-note">As barras mostram quanto do limite estimado de 25% foi usado. O curso pode considerar cada disciplina ou a etapa inteira. Confira a regra da sua instituição.</p>
       </section>
 
       <section class="courses-section" aria-labelledby="courses-title">
@@ -49,20 +58,33 @@
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 1 0 14 15.5l.27.28v.79l5 4.99L20.49 19l-4.99-5Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z"/></svg>
             <input id="course-search" type="search" placeholder="Buscar por nome ou código..." autocomplete="off">
           </label>
-          <p class="semester-note">Resultados informados pelo SIGAA podem mudar durante o semestre.</p>
+          <select id="attendance-filter" aria-label="Filtrar disciplinas">
+            <option value="all">Todas as disciplinas</option>
+            <option value="with-absences">Com faltas</option>
+            <option value="limit">No limite estimado ou acima</option>
+            <option value="incomplete">Frequência incompleta</option>
+            <option value="errors">Falha na coleta</option>
+          </select>
+          <select id="course-order" aria-label="Ordenar disciplinas">
+            <option value="sigaa">Ordem do SIGAA</option>
+            <option value="absences">Mais faltas</option>
+            <option value="margin">Menor margem</option>
+          </select>
         </div>
         <div class="course-list-shell">
           <div class="course-columns" aria-hidden="true">
-            <span>Disciplina</span><span id="focus-column-label">Resultado</span><span>Média anual no SIGAA</span><span>Faltas no SIGAA</span><span>Estado</span><span></span>
+            <span>Disciplina</span><span>Faltas · margem estimada</span><span id="focus-column-label">Resultado</span><span>Média anual no SIGAA</span><span>Estado</span><span></span>
           </div>
           <div id="courses" class="course-list"></div>
         </div>
+        <p class="semester-note">Resultados informados pelo SIGAA podem mudar durante o semestre.</p>
       </section>
     </main>
 
     <script src="src/academic-model.js"></script>
     <script src="src/ui-format.js"></script>
     <script src="src/ui-model.js"></script>
+    <script src="src/attendance-ui.js"></script>
     <script src="src/privacy-storage.js"></script>
     <script src="dashboard.js"></script>
   </body>

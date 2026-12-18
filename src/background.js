@@ -74,6 +74,7 @@ function publicRefreshStatus(consumer = "") {
     running: true,
     refreshId: activeRefresh.refreshId,
     startedAt: activeRefresh.startedAt,
+    scope: activeRefresh.scope,
     ...activeRefresh.progress,
     canCancel: true,
     response: null
@@ -137,7 +138,7 @@ async function sendLockMessage(tabId, message) {
 
 async function broadcastLock(locked) {
   const tabs = await getSigaaTabs();
-  const status = publicRefreshStatus();
+  const status = locked ? publicRefreshStatus() : { running: false };
   await Promise.all(tabs.map((tab) => {
     if (!Number.isInteger(tab.id)) return Promise.resolve();
     if (activeRefresh) activeRefresh.lockedTabIds.add(tab.id);
@@ -149,7 +150,10 @@ function updateProgress(progress) {
   if (!activeRefresh) return;
   activeRefresh.progress = { ...activeRefresh.progress, ...progress };
   writeOperationalState(publicRefreshStatus()).catch(() => {});
-  broadcastLock(true).catch(() => {});
+  const status = publicRefreshStatus();
+  for (const tabId of activeRefresh.lockedTabIds) {
+    sendLockMessage(tabId, { type: "setSigaaInteractionLock", locked: true, status });
+  }
   notifyRefreshStatusChanged();
 }
 
@@ -194,7 +198,7 @@ function startRefresh(options = {}) {
     timeoutId,
     abortReason: "",
     privacyContext: null,
-    scope: options.scope === "all" ? "all" : "auto",
+    scope: ["all", "attendance"].includes(options.scope) ? options.scope : "auto",
     lockedTabIds: new Set(),
     progress: { phase: "preparing", completedCourses: 0, totalCourses: 0, currentCourseName: "" },
     promise: null
@@ -211,6 +215,7 @@ function startRefresh(options = {}) {
     await broadcastLock(true);
     const activePage = await captureSigaaPage(sourceTab);
     const privacyContext = await globalThis.InfoSigaaPrivacyStorage.getContext({ incognito: activePage.incognito });
+    if (!privacyContext.mode) throw new Error("Escolha o modo de privacidade no popup do InfoSIGAA.");
     activeRefresh.privacyContext = privacyContext;
     const data = await globalThis.SigaaFetcher.refreshAllGrades(activePage, privacyContext, {
       signal: controller.signal,
@@ -232,8 +237,8 @@ function startRefresh(options = {}) {
     const message = activeRefresh?.abortReason || error.message || "Falha ao atualizar os dados.";
     const receiptContext = activeRefresh?.privacyContext;
     const receiptStartedAt = activeRefresh?.startedAt || new Date().toISOString();
-    const receiptScope = activeRefresh?.scope === "all" ? "all" : "single_course";
-    if (receiptContext) {
+    const receiptScope = activeRefresh.scope === "auto" ? "single_course" : activeRefresh.scope;
+    if (receiptContext && !activeRefresh.privacyChanged) {
       try {
         const snapshot = await globalThis.InfoSigaaPrivacyStorage.loadData(receiptContext);
         await globalThis.InfoSigaaPrivacyStorage.saveCollectionReceipt(receiptContext, {
@@ -286,6 +291,20 @@ async function openDashboard() {
   return chrome.tabs.create({ url });
 }
 
+// Não reapresentar um resultado em memória depois de limpar ou trocar o modo.
+chrome.storage?.onChanged?.addListener((changes) => {
+  const storage = globalThis.InfoSigaaPrivacyStorage;
+  const removed = Object.keys(changes).some((key) =>
+    (key === storage.DATA_KEY || key.startsWith(storage.SESSION_DATA_PREFIX)) && !changes[key].newValue);
+  if (changes[storage.PRIVACY_KEY] || removed) {
+    lastRefreshResponse = null;
+    if (activeRefresh) {
+      activeRefresh.privacyChanged = true;
+      cancelRefresh("Os dados ou o modo de privacidade foram alterados.");
+    }
+  }
+});
+
 chrome.tabs.onUpdated?.addListener((tabId, changeInfo, tab) => {
   if (!activeRefresh || changeInfo?.status !== "loading") return;
   if (activeRefresh.lockedTabIds.has(tabId) || SIGAA_PAGE_PATTERN.test(changeInfo.url || tab?.url || "")) {
@@ -301,7 +320,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   if (message?.type === "sigaaLockReady") {
-    const status = publicRefreshStatus();
+    const status = activeRefresh ? publicRefreshStatus() : { running: false };
     if (status.running && Number.isInteger(sender.tab?.id)) activeRefresh.lockedTabIds.add(sender.tab.id);
     sendResponse({ locked: status.running, status });
     return false;

@@ -172,7 +172,7 @@
         type: absenceChangeType,
         field: "summary:faltas",
         period: "",
-        label: "Faltas no SIGAA",
+        label: "Faltas em Ver Notas",
         previousValue: normalizeGradeValue(previousAbsences),
         currentValue: currentAbsences,
         detectedAt
@@ -212,6 +212,62 @@
     };
   }
 
+  function frequencyChange(course, previous, detectedAt) {
+    const before = previous?.attendance?.faltas;
+    const after = course.attendance?.faltas;
+    if (!Number.isFinite(before) || !Number.isFinite(after) || before === after) return null;
+    return {
+      type: "changed", field: "attendance:faltas", label: "Faltas em Frequência",
+      previousValue: String(before), currentValue: String(after), detectedAt
+    };
+  }
+
+  // Nunca reconstruir períodos, anotações ou resumo ao atualizar apenas a chamada.
+  function mergeAttendance(previousData, results, updatedAt) {
+    const previous = previousData?.courses || [];
+    const remaining = new Map(previous.map((course) => [course.courseId, course]));
+    const courses = results.map((result) => {
+      const old = remaining.get(result.courseId);
+      remaining.delete(result.courseId);
+      const base = old || {
+        ...result, periods: [], summary: {}, performance: null, gradesPending: true
+      };
+      if (result.error) {
+        return {
+          ...base, frequencyChange: null, attendanceError: result.error,
+          ...(old ? { stale: true, refreshError: old.refreshError && old.refreshError !== old.attendanceError ? old.refreshError : result.error } : {})
+        };
+      }
+      const next = { ...base, attendance: result.attendance, enrollment: result.enrollment };
+      if (!next.code) next.code = result.code;
+      if (!next.year) next.year = result.year;
+      delete next.outsideCurrentList;
+      if (old?.attendanceError && old.refreshError === old.attendanceError) {
+        delete next.stale;
+        delete next.refreshError;
+      }
+      if (old?.error) {
+        delete next.error;
+        next.gradesPending = true;
+      }
+      delete next.attendanceError;
+      next.frequencyChange = frequencyChange(result, old, updatedAt);
+      return next;
+    });
+    for (const course of remaining.values()) {
+      courses.push({ ...course, outsideCurrentList: true, frequencyChange: null, attendanceError: "Turma ausente na lista atual." });
+    }
+    return {
+      ...previousData, ok: true, status: "ok", schemaVersion: 4, updatedAt,
+      source: "attendance",
+      gradesUpdatedAt: previousData?.gradesUpdatedAt ?? previousData?.updatedAt ?? "",
+      needsAcademicModelRefresh: Boolean(previousData?.needsAcademicModelRefresh),
+      courses,
+      errors: courses.filter((course) => course.error || course.refreshError || course.attendanceError).length,
+      noGrades: courses.filter((course) => course.noGrades).length
+    };
+  }
+
   function indexPreviousCourses(previousData) {
     const map = new Map();
 
@@ -228,9 +284,12 @@
 
     return {
       ...currentData,
-      courses: (currentData.courses || []).map((course) =>
-        annotateCourseChanges(course, previousCourses.get(course.courseId), detectedAt)
-      )
+      courses: (currentData.courses || []).map((course) => {
+        const previous = previousCourses.get(course.courseId);
+        if (course.stale) return { ...course, frequencyChange: null, changes: [], changeStatus: "unchanged", recentChangeStatus: "unchanged" };
+        const annotated = annotateCourseChanges(course, previous, detectedAt);
+        return { ...annotated, frequencyChange: frequencyChange(course, previous, detectedAt) };
+      })
     };
   }
 
@@ -288,6 +347,7 @@
     const matchIndex = findCourseIndex(previousCourses, currentCourse);
     const courses = previousCourses.map((course) => ({
       ...course,
+      frequencyChange: null,
       changes: [],
       changeStatus: "unchanged",
       recentChangeStatus: "unchanged",
@@ -298,7 +358,10 @@
       const previousCourse = previousCourses[matchIndex];
       const stableCurrentCourse = {
         ...currentCourse,
-        courseId: previousCourse.courseId || currentCourse.courseId
+        courseId: previousCourse.courseId || currentCourse.courseId,
+        attendance: previousCourse.attendance?.faltas != null
+          ? { ...previousCourse.attendance, ...currentCourse.attendance }
+          : currentCourse.attendance
       };
       courses[matchIndex] = annotateCourseChanges(stableCurrentCourse, previousCourse, detectedAt);
     } else {
@@ -313,6 +376,7 @@
       needsAcademicModelRefresh: false,
       updatedAt: detectedAt,
       source: "active-page",
+      gradesUpdatedAt: detectedAt,
       courses,
       errors: courses.filter((course) => course.error).length,
       noGrades: courses.filter((course) => course.noGrades).length
@@ -323,6 +387,7 @@
     annotateChanges,
     findCourseIndex,
     mergeActiveCourse,
+    mergeAttendance,
     normalizeGradeValue
   };
 

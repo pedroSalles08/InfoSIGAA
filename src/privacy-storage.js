@@ -105,14 +105,8 @@
   function extractOwner(data) {
     const explicitEnrollment = normalizeEnrollment(data?.owner?.enrollment);
 
-    if (explicitEnrollment) {
-      return {
-        enrollment: explicitEnrollment,
-        studentName: normalizeName(data.owner.studentName)
-      };
-    }
-
     const identities = new Map();
+    if (explicitEnrollment) identities.set(explicitEnrollment, normalizeName(data.owner.studentName));
 
     (data?.courses || []).forEach((course) => {
       const enrollment = normalizeEnrollment(course?.enrollment);
@@ -285,7 +279,7 @@
       attemptedAt: String(value.attemptedAt || ""),
       finishedAt: String(value.finishedAt || ""),
       outcome: ["complete", "partial", "failed", "cancelled"].includes(value.outcome) ? value.outcome : "failed",
-      scope: value.scope === "single_course" ? "single_course" : "all",
+      scope: ["single_course", "attendance"].includes(value.scope) ? value.scope : "all",
       snapshotAt: String(value.snapshotAt || ""),
       comparisonBaseAt: String(value.comparisonBaseAt || ""),
       updatedCourseIds: list(value.updatedCourseIds),
@@ -376,15 +370,23 @@
     return migrated;
   }
 
-  async function saveData(context, data) {
+  async function saveData(context, data, previousData = null) {
     const location = getDataLocation(context);
-    return writeArea(location.areaName, {
+    const values = {
       [location.key]: attachOwner({
         ...data,
         schemaVersion: 4,
         needsAcademicModelRefresh: Boolean(data?.needsAcademicModelRefresh)
       })
-    });
+    };
+    // Evitar que o novo aluno herde metas e pesos ou veja o boletim da outra matrícula.
+    if (previousData && !ownersMatch(previousData, data)) {
+      const simulations = getContextualLocation(context, SIMULATION_SETTINGS_KEY, SESSION_SIMULATION_SETTINGS_PREFIX);
+      const receipt = getContextualLocation(context, COLLECTION_RECEIPT_KEY, SESSION_COLLECTION_RECEIPT_PREFIX);
+      values[simulations.key] = normalizeSimulationSettings(null);
+      values[receipt.key] = null;
+    }
+    return writeArea(location.areaName, values);
   }
 
   async function removeCurrentData(context) {

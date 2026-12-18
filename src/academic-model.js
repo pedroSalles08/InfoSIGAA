@@ -143,56 +143,65 @@
     return Math.min(100, Math.max(0, value));
   }
 
-  function getAttendanceMetrics(course) {
-    const attendance = course?.attendance || {};
-    const aulasMinistradas = finiteInput(attendance.aulasMinistradas);
-    const aulasTotal = finiteInput(attendance.aulasTotal);
-    const faltas = parseNumber(course?.summary?.faltas);
-    const hasValidTotals =
-      aulasMinistradas != null &&
-      aulasTotal != null &&
-      aulasMinistradas >= 0 &&
-      aulasTotal > 0 &&
-      aulasMinistradas <= aulasTotal;
-    const hasValidAbsences = faltas != null && faltas >= 0;
+  function count(value) {
+    const text = normalizeText(value);
+    return /^\d+$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : null;
+  }
 
-    if (!hasValidTotals && !hasValidAbsences) {
-      return null;
-    }
-
-    const percentualInformado = finiteInput(attendance.percentualCargaMinistrada);
-    const percentualCargaMinistrada = hasValidTotals
-      ? clampPercent(percentualInformado != null
-        ? percentualInformado
-        : (aulasMinistradas / aulasTotal) * 100)
-      : null;
-    const hasConsistentCounts = hasValidTotals && hasValidAbsences && faltas <= aulasMinistradas;
-    const presencaAtual = hasConsistentCounts && aulasMinistradas > 0
-      ? clampPercent(((aulasMinistradas - faltas) / aulasMinistradas) * 100)
-      : null;
-    const presencaFinalMaxima = hasConsistentCounts
-      ? clampPercent(((aulasTotal - faltas) / aulasTotal) * 100)
-      : null;
-    const limiteFaltas = hasValidTotals ? Math.floor(aulasTotal * 0.25 + Number.EPSILON) : null;
-    const margemFaltas = limiteFaltas != null && hasConsistentCounts ? limiteFaltas - faltas : null;
-    const status = margemFaltas == null
-      ? "unknown"
-      : margemFaltas < 0
-        ? "critical"
-        : margemFaltas === 0
-          ? "warning"
-          : "ok";
-
+  function absenceEstimate(faltas, aulasTotal, consistent) {
+    const limiteFaltas = aulasTotal ? Math.floor(aulasTotal / 4) : null;
+    const margemFaltas = consistent && limiteFaltas != null ? limiteFaltas - faltas : null;
     return {
-      aulasMinistradas: hasValidTotals ? aulasMinistradas : null,
-      aulasTotal: hasValidTotals ? aulasTotal : null,
-      faltas: hasValidAbsences ? faltas : null,
-      percentualCargaMinistrada,
-      presencaAtual,
-      presencaFinalMaxima,
       limiteFaltas,
       margemFaltas,
-      status
+      percentualFaltas: margemFaltas == null ? null : faltas / aulasTotal * 100,
+      status: margemFaltas == null ? "unknown"
+        : margemFaltas < 0 ? "critical" : margemFaltas === 0 ? "warning" : "ok"
+    };
+  }
+
+  function getAttendanceMetrics(course) {
+    const attendance = course?.attendance || {};
+    const aulasMinistradas = count(attendance.aulasMinistradas);
+    const aulasTotal = count(attendance.aulasTotal) || null;
+    const faltasFrequencia = count(attendance.faltas);
+    const faltasRegistradas = count(course?.summary?.faltas);
+    const faltas = faltasFrequencia ?? faltasRegistradas;
+    if (aulasTotal == null && faltas == null) return null;
+
+    const validTaught = aulasTotal != null && aulasMinistradas != null && aulasMinistradas <= aulasTotal;
+    const consistent = faltas != null && aulasTotal != null && faltas <= aulasTotal &&
+      (aulasMinistradas == null || (validTaught && faltas <= aulasMinistradas));
+    const reported = finiteInput(attendance.percentualCargaMinistrada);
+    return {
+      aulasMinistradas: validTaught ? aulasMinistradas : null,
+      aulasTotal,
+      faltas,
+      faltasFrequencia,
+      faltasRegistradas,
+      source: faltasFrequencia != null ? "frequency" : faltasRegistradas != null ? "grades" : "",
+      percentualCargaMinistrada: validTaught ? clampPercent(reported ?? aulasMinistradas / aulasTotal * 100) : null,
+      presencaAtual: consistent && aulasMinistradas > 0 ? (aulasMinistradas - faltas) / aulasMinistradas * 100 : null,
+      presencaFinalMaxima: consistent ? (aulasTotal - faltas) / aulasTotal * 100 : null,
+      ...absenceEstimate(faltas, aulasTotal, consistent)
+    };
+  }
+
+  function getGlobalAttendance(courses = []) {
+    const metrics = courses.map((course) => course.outsideCurrentList ? null : getAttendanceMetrics(course));
+    const known = metrics.filter((item) => item?.faltas != null);
+    const totals = metrics.filter((item) => item?.aulasTotal != null);
+    const faltas = known.length ? known.reduce((sum, item) => sum + item.faltas, 0) : null;
+    const aulasTotal = totals.length ? totals.reduce((sum, item) => sum + item.aulasTotal, 0) : null;
+    // Uma carga ou contagem ausente não pode reduzir artificialmente o percentual.
+    const complete = courses.length > 0 && metrics.every((item) => item?.percentualFaltas != null);
+    return {
+      faltas, aulasTotal, complete,
+      courseCount: courses.length,
+      reportedCount: known.length,
+      totalCount: totals.length,
+      frequencyCount: known.filter((item) => item.source === "frequency").length,
+      ...absenceEstimate(faltas, complete ? aulasTotal : null, complete)
     };
   }
 
@@ -216,6 +225,7 @@
     getAvailability,
     getCoursePerformance,
     getAttendanceMetrics,
+    getGlobalAttendance,
     getSemester,
     getSemesterAssessments,
     getSemesterResult,

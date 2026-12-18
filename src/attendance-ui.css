@@ -1,0 +1,39 @@
+.absence-summary, .absence-comparison, .absence-detail {
+  --bar-color: var(--info);
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+:is(.absence-summary, .absence-comparison).ok { --bar-color: var(--ok); }
+:is(.absence-summary, .absence-comparison).warning { --bar-color: var(--warning); }
+:is(.absence-summary, .absence-comparison).critical { --bar-color: var(--danger); }
+.absence-summary { padding: 16px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.absence-headline, .absence-estimate, .absence-caption, .absence-numbers, .absence-fact {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+}
+.absence-count, .absence-ratio { display: inline-flex; align-items: baseline; gap: 6px; }
+.absence-count strong, .absence-ratio strong { color: var(--text-strong); font-size: 28px; line-height: 1.15; letter-spacing: -.03em; }
+.absence-ratio strong { font-size: 20px; }
+.absence-estimate strong, .absence-caption strong { color: var(--bar-color); font-weight: 600; }
+.absence-track, .absence-fill { display: block; height: 6px; border-radius: 3px; }
+.absence-track { margin-block: 12px; background: rgb(255 255 255 / 11%); }
+.absence-fill { background: var(--bar-color); }
+.absence-sources { margin: 7px 0 0; }
+.absence-comparison { display: block; }
+.absence-numbers strong, .absence-fact strong { color: var(--text); font-size: 13px; }
+.absence-comparison .absence-track { height: 5px; margin-block: 6px; }
+.absence-comparison .absence-fill { height: 100%; }
+.absence-caption { font-size: 11px; }
+.absence-fact { padding-block: 6px; border-bottom: 1px solid var(--border); }
+.absence-fact small { display: block; font-size: 11px; }
+.absence-dates { margin-top: 10px; }
+.absence-dates summary { cursor: pointer; color: var(--text); }
+.absence-dates p, .absence-warning { margin: 5px 0 0; }
+.absence-warning { color: var(--warning); }

@@ -1,0 +1,68 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const model = require("../src/academic-model.js");
+const ui = require("../src/ui-model.js");
+const parser = require("../src/sigaa-parser.js");
+const frequency = fs.readFileSync("fixtures/frequencia.html", "utf8");
+const room = fs.readFileSync("fixtures/turma-virtual-fisica.html", "utf8");
+
+for (const label of ["Frequência", "Frequ&#234;ncia", "Frequ&ecirc;ncia", "FREQUENCIA"]) {
+  const action = parser.extractFrequencyAction(room.replace("Frequ&#234;ncia", label));
+  assert.equal(action.formId, "formMenu");
+  assert.equal(action.params["formMenu:frequencia"], "formMenu:frequencia");
+}
+assert.equal(parser.extractFrequencyAction(room.replaceAll("formMenu", "outro")), null);
+assert.equal(parser.extractFrequencyAction(room.replace("Frequ&#234;ncia", "Lançar frequência")), null);
+assert.equal(parser.extractEnrollment("<td>Matr&#237;cula:</td><td>00000000</td>"), "00000000");
+assert.equal(parser.extractEnrollment("<strong>Matrícula:</strong><em></em><br/>"), "");
+assert.deepEqual(parser.parseFrequencyPage(frequency), {
+  faltas: 6,
+  details: [{ date: "08/04/2026", faltas: 2 }, { date: "22/04/2026", faltas: 4 }]
+});
+for (const invalid of ["", "--", "-1", "0,5", "10%", "08/03/2026"]) {
+  assert.equal(parser.parseFrequencyPage(frequency.replace("</strong> 6", "</strong> " + invalid)).faltas, null);
+}
+assert.equal(parser.parseFrequencyPage("<p>Total de faltas: 0</p>").faltas, 0);
+assert.equal(parser.parseFrequencyPage(frequency + "<script>Total de faltas: 3</script>").faltas, 6);
+assert.equal(parser.parseFrequencyPage(frequency + "<span hidden>Total de faltas: 3</span>").faltas, 6);
+assert.equal(parser.parseFrequencyPage(frequency + "<p>Total de faltas: 3</p>").faltas, null);
+assert.equal(parser.parseFrequencyPage(fs.readFileSync("fixtures/ver-notas-fisica.html", "utf8")).faltas, null);
+
+const footer = frequency.replace("<p><strong>Total de faltas:</strong> 6</p>", "")
+  .replace("</table>", "<tr><th>Total</th><td>10</td><td>6</td></tr></table>");
+assert.equal(parser.parseFrequencyPage(footer).faltas, 6);
+assert.deepEqual(parser.parseFrequencyPage(frequency.replace("6</p>", "0</p>")).details, []);
+assert.equal(parser.parseFrequencyPage("<p>Total de faltas permitidas: 30</p>").faltas, null);
+
+assert.equal(parser.extractAttendance("<p>Materiais disponíveis: 4 / 20</p>"), null);
+const courses = [
+  { courseId: "A", attendance: { faltas: 0, aulasTotal: 41 }, summary: { faltas: "8" } },
+  { courseId: "B", attendance: { aulasTotal: 39 }, summary: { faltas: "10" } },
+  { courseId: "C", attendance: { faltas: 12, aulasTotal: 120 }, summary: { faltas: "4" } }
+];
+assert.equal(model.getAttendanceMetrics(courses[0]).faltas, 0);
+assert.equal(model.getAttendanceMetrics(courses[0]).faltasRegistradas, 8);
+assert.equal(model.getAttendanceMetrics(courses[1]).source, "grades");
+assert.equal(model.getAttendanceMetrics(courses[2]).percentualFaltas, 10);
+const total = model.getGlobalAttendance(courses);
+assert.deepEqual(ui.getOverview(courses).attendance, total);
+assert.equal(total.aulasTotal, 200);
+assert.equal(total.faltas, 22);
+assert.equal(total.limiteFaltas, 50);
+assert.equal(total.margemFaltas, 28);
+assert.equal(total.percentualFaltas, 11);
+assert.equal(total.frequencyCount, 2);
+assert.equal(model.getGlobalAttendance([]).faltas, null);
+for (const missing of [{}, { summary: { faltas: "2" } }, { attendance: { aulasTotal: 30, faltas: "--" } }]) {
+  const partial = model.getGlobalAttendance([...courses, missing]);
+  assert.equal(partial.complete, false);
+  assert.equal(partial.percentualFaltas, null);
+  assert.equal(partial.margemFaltas, null);
+}
+const ids = (options) => ui.filterCourses([...courses, { courseId: "D" }], options).map((item) => item.courseId);
+assert.deepEqual(ids({ order: "margin" }), ["B", "A", "C", "D"]);
+assert.deepEqual(ids({ order: "absences" }), ["C", "B", "A", "D"]);
+assert.deepEqual(ids({ filter: "limit" }), ["B"]);
+assert.deepEqual(ids({ filter: "incomplete" }), ["D"]);
+assert.deepEqual(ids({ filter: "with-absences" }), ["B", "C"]);
+console.log("attendance-smoke-ok");

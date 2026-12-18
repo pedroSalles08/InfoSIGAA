@@ -34,6 +34,8 @@ $packageFiles = @(
   "src/ui-tokens.css",
   "src/ui-format.js",
   "src/ui-model.js",
+  "src/attendance-ui.js",
+  "src/attendance-ui.css",
   "src/academic-model.js",
   "src/sigaa-lock.js",
   "src/privacy-storage.js",

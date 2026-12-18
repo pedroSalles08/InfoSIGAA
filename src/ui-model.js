@@ -217,10 +217,13 @@
   }
 
   function courseMatchesFilter(view, filter) {
+    if (filter === "with-absences") return view.attendance?.faltas > 0;
+    if (filter === "limit") return view.attendance?.margemFaltas != null && view.attendance.margemFaltas <= 0;
+    if (filter === "incomplete") return view.attendance?.percentualFaltas == null || Boolean(view.course.attendanceError);
     if (filter === "with-grades") return view.hasGrades;
     if (filter === "no-grades") return view.state === "no_grades";
     if (filter === "changed") return view.hasRecentChange;
-    if (filter === "errors") return view.state === "error" || view.state === "stale";
+    if (filter === "errors") return Boolean(view.course.attendanceError) || view.state === "error" || view.state === "stale";
     return true;
   }
 
@@ -236,18 +239,33 @@
     return haystack.includes(normalizedQuery);
   }
 
-  function filterCourses(courses, { filter = "all", query = "" } = {}) {
-    return (courses || []).filter((course) => {
-      const view = getCourseView(course);
-      return courseMatchesFilter(view, filter) && courseMatchesSearch(view, query);
-    });
+  function filterCourses(courses, { filter = "all", query = "", order = "sigaa" } = {}) {
+    const views = (courses || []).map((course) => getCourseView(course))
+      .filter((view) => courseMatchesFilter(view, filter) && courseMatchesSearch(view, query));
+    if (order === "absences" || order === "margin") {
+      const key = order === "margin" ? "margemFaltas" : "faltas";
+      views.sort((a, b) => {
+        const left = a.attendance?.[key];
+        const right = b.attendance?.[key];
+        if (left == null || right == null) return Number(left == null) - Number(right == null);
+        return order === "margin" ? left - right : right - left;
+      });
+    }
+    return views.map((view) => view.course);
+  }
+
+  function attendanceOverview(courses, views) {
+    const attendance = academicModel.getGlobalAttendance(courses || []);
+    return {
+      attendance,
+      reportedAbsenceCourses: attendance.reportedCount,
+      totalAbsences: attendance.faltas,
+      calculableMargins: views.filter((view) => view.attendance?.margemFaltas != null).length
+    };
   }
 
   function getOverview(courses, focus = 0) {
     const views = (courses || []).map((course) => getCourseView(course, focus));
-    const reportedAbsences = views
-      .map((view) => view.attendance?.faltas)
-      .filter(Number.isFinite);
     return {
       courses: views.length,
       withGrades: views.filter((view) => view.hasGrades).length,
@@ -259,17 +277,17 @@
       semesterResults: focus
         ? views.filter((view) => hasAvailableValue(view.focusResult)).length
         : 0,
-      reportedAbsenceCourses: reportedAbsences.length,
-      totalAbsences: reportedAbsences.reduce((total, value) => total + value, 0),
-      calculableMargins: views.filter((view) => view.attendance?.margemFaltas != null).length
+      ...attendanceOverview(courses, views)
     };
   }
 
-  function collectChanges(courses) {
+  function collectChanges(courses, attendanceOnly = false) {
     const items = [];
     const seen = new Set();
     (courses || []).forEach((course) => {
-      (course.changes || []).forEach((change) => {
+      const changes = attendanceOnly ? [] : [...(course.changes || [])];
+      if (course.frequencyChange) changes.push(course.frequencyChange);
+      changes.forEach((change) => {
         const key = `${course.courseId || courseName(course)}:${change.field}:${change.currentValue}`;
         if (seen.has(key)) return;
         seen.add(key);
@@ -285,7 +303,8 @@
 
   function getCollectionView(data, receipt) {
     const courses = data?.courses || [];
-    const changes = collectChanges(courses);
+    const attendanceOnly = receipt?.scope === "attendance";
+    const changes = collectChanges(courses, attendanceOnly);
     if (!data) {
       if (receipt?.outcome === "failed" || receipt?.outcome === "cancelled") {
         return {
@@ -353,11 +372,16 @@
       : preservedCourses.length
       ? `${preservedCourses.length} ${preservedCourses.length === 1 ? "exibe dado anterior" : "exibem dados anteriores"}`
       : `${failedCourses.length} ${failedCourses.length === 1 ? "não pôde ser atualizada" : "não puderam ser atualizadas"}`;
-    const headline = partial
+    const unit = total === 1 ? "disciplina" : "disciplinas";
+    const headline = attendanceOnly
+      ? `Frequência atualizada em ${updatedCount} de ${total} ${unit}.`
+      : partial && updatedCount === total
+      ? `Notas coletadas em ${total} ${unit}. Frequência indisponível em ${failedCourses.length}.`
+      : partial
       ? `${updatedCount} ${updatedCount === 1 ? "disciplina atualizada" : "disciplinas atualizadas"}; ${partialTail}.`
       : total === 0
         ? "Coleta concluída, sem disciplinas disponíveis."
-      : `Todas as ${total} ${total === 1 ? "disciplina foi atualizada" : "disciplinas foram atualizadas"}.`;
+      : total === 1 ? "Uma disciplina foi atualizada." : `Todas as ${total} disciplinas foram atualizadas.`;
     const changedCourseCount = new Set(changes.map((item) => item.course)).size;
     const detail = firstCollection
       ? "Primeira coleta concluída — ainda não há comparação."
@@ -368,7 +392,9 @@
       state: receipt.outcome,
       tone: partial ? "warning" : "ok",
       headline,
-      detail,
+      detail: attendanceOnly
+        ? `Notas não consultadas. ${firstCollection || changes.length ? detail : "Sem novas diferenças confirmadas em Frequência."}`
+        : detail,
       changes: firstCollection ? [] : changes,
       preservedCourses,
       failedCourses,

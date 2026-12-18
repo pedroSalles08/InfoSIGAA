@@ -7,7 +7,12 @@
   const uiFormat = globalThis.InfoSigaaUiFormat;
   const uiModel = globalThis.InfoSigaaUiModel;
 
+  const attendanceUi = globalThis.InfoSigaaAttendanceUi;
   const elements = {
+    quickButton: document.getElementById("refresh-attendance"),
+    overview: document.getElementById("overview"),
+    focusControl: document.getElementById("focus-control"),
+    barNote: document.getElementById("bar-note"),
     refreshButton: document.getElementById("refresh-button"),
     cancelRefreshButton: document.getElementById("cancel-refresh-button"),
     openDashboardButton: document.getElementById("open-dashboard-button"),
@@ -41,6 +46,7 @@
   let uiPreferences = { semesterFocusByYear: {} };
   let searchQuery = "";
   let activeFilter = "all";
+  let currentView = "attendance";
   let deviceMode = "";
   let effectiveMode = "";
   let isIncognito = false;
@@ -205,6 +211,7 @@
       return createElement("span", "badge changed", "Anterior");
     }
 
+    if (course.gradesPending) return createElement("span", "badge", "Não coletadas");
     if (course.noGrades) {
       return createElement("span", "badge no-grades", "Sem notas");
     }
@@ -237,15 +244,6 @@
 
     container.appendChild(renderStatusChip("com notas", overview.withGrades, "ok"));
     container.appendChild(renderStatusChip("médias anuais", overview.annualAverages, "average"));
-    if (overview.reportedAbsenceCourses > 0) {
-      container.appendChild(
-        renderStatusChip(
-          overview.totalAbsences === 1 ? "falta informada" : "faltas informadas",
-          new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(overview.totalAbsences),
-          "absence"
-        )
-      );
-    }
 
     if (overview.noGrades > 0) {
       container.appendChild(renderStatusChip("sem notas", overview.noGrades, "no-grades"));
@@ -265,14 +263,6 @@
     };
   }
 
-  function getOriginalCourseTitle(course) {
-    return uiModel.originalCourseTitle(course);
-  }
-
-  function getCourseDisplayName(course) {
-    return uiModel.courseName(course);
-  }
-
   function renderCourseNotice(label, message, variant) {
     const notice = createElement("p", `course-notice ${variant}`);
     notice.appendChild(createElement("strong", "", label));
@@ -281,7 +271,7 @@
   }
 
   function getFilteredCourses(courses) {
-    return uiModel.filterCourses(courses, { filter: activeFilter, query: searchQuery });
+    return uiModel.filterCourses(courses, { filter: currentView === "grades" ? activeFilter : "all", query: searchQuery });
   }
 
   function hasRecentChange(course) {
@@ -312,6 +302,7 @@
 
     if (currentData) {
       renderData(currentData);
+      [...elements.courses.querySelectorAll("[data-course-key]")].find((item) => item.dataset.courseKey === courseKey)?.focus({ preventScroll: true });
     }
   }
 
@@ -371,7 +362,7 @@
 
     const container = createElement("div", `attendance-compact ${metrics.status}`);
     const header = createElement("div", "attendance-compact-header");
-    header.appendChild(createElement("span", "", metrics.presencaAtual == null ? "Presença não informada" : `Presença ${formatPercent(metrics.presencaAtual)}`));
+    header.appendChild(createElement("span", "", metrics.presencaAtual == null ? "Presença não informada" : `Presença calculada ${formatPercent(metrics.presencaAtual)}`));
     header.appendChild(createElement("span", "", `${metrics.aulasMinistradas}/${metrics.aulasTotal} aulas`));
     container.appendChild(header);
     if (metrics.presencaAtual != null) {
@@ -399,8 +390,8 @@
     [
       { label: "Aulas", value: `${metrics.aulasMinistradas}/${metrics.aulasTotal}` },
       { label: "Carga ministrada", value: formatPercent(metrics.percentualCargaMinistrada) },
-      { label: "Faltas", value: metrics.faltas == null ? "Não informado" : String(metrics.faltas) },
-      { label: "Presença atual", value: metrics.presencaAtual == null ? "Não informada" : formatPercent(metrics.presencaAtual), highlight: true },
+      { label: metrics.source === "frequency" ? "Frequência · faltas" : "Ver Notas · faltas", value: metrics.faltas == null ? "Não informado" : String(metrics.faltas) },
+      { label: "Presença calculada", value: metrics.presencaAtual == null ? "Não informada" : formatPercent(metrics.presencaAtual), highlight: true },
       {
         label: "Máx. possível",
         value: metrics.presencaFinalMaxima == null ? "Não informada" : formatPercent(metrics.presencaFinalMaxima),
@@ -425,7 +416,7 @@
     return container;
   }
 
-  function getMainFirstSemesterGrades(course) {
+  function getFocusedGrades(course) {
     const focus = getSemesterFocus();
     return uiModel.getFocusedAssessments(course, focus, 5).map((grade) => ({
       ...grade,
@@ -489,8 +480,8 @@
       return container;
     }
 
-    if (course.noGrades) {
-      container.appendChild(createElement("p", "empty-notes", course.message || "Ainda não há notas lançadas para esta matéria."));
+    if (course.noGrades || course.gradesPending) {
+      container.appendChild(createElement("p", "empty-notes", course.gradesPending ? "Use Atualizar tudo para consultar as notas." : course.message || "Ainda não há notas lançadas para esta matéria."));
       if (view.state === "stale") {
         container.appendChild(renderCourseNotice("Dados anteriores:", view.stateMessage || "A atualização mais recente não foi concluída.", "stale-notice"));
       }
@@ -509,7 +500,7 @@
     [
       focus ? renderCompactStat(`${focus}º sem.`, semesterResult?.availability === "available" ? semesterResult.value : "Não informado", "average") : null,
       renderCompactStat("Média anual", view.annualAverage?.value || course.summary?.mediaAnual, "average"),
-      renderCompactStat("Faltas", course.summary?.faltas, "absence"),
+      renderCompactStat("Faltas · Ver Notas", course.summary?.faltas, "absence"),
       renderCompactStat("Situação", view.situation?.value || course.summary?.situacao, "status")
     ].filter(Boolean).forEach((item) => stats.appendChild(item));
 
@@ -523,7 +514,7 @@
       container.appendChild(attendance);
     }
 
-    const focusedGrades = getMainFirstSemesterGrades(course);
+    const focusedGrades = getFocusedGrades(course);
 
     if (focusedGrades.length > 0) {
       const notes = createElement("div", "compact-notes");
@@ -605,7 +596,7 @@
   function renderSummary(summary) {
     const entries = [
       ["Média anual", summary?.mediaAnual],
-      ["Faltas", summary?.faltas],
+      ["Ver Notas · Faltas", summary?.faltas],
       ["Situação", summary?.situacao]
     ].filter(([, value]) => value);
 
@@ -636,8 +627,8 @@
       return fragment;
     }
 
-    if (course.noGrades) {
-      fragment.appendChild(createElement("p", "empty-notes", course.message || "Ainda não há notas lançadas para esta matéria."));
+    if (course.noGrades || course.gradesPending) {
+      fragment.appendChild(createElement("p", "empty-notes", course.gradesPending ? "Use Atualizar tudo para consultar as notas." : course.message || "Ainda não há notas lançadas para esta matéria."));
       if (view.state === "stale") {
         fragment.appendChild(renderCourseNotice("Dados anteriores:", view.stateMessage || "A atualização mais recente não foi concluída.", "stale-notice"));
       }
@@ -732,6 +723,18 @@
   function renderCourse(course, index) {
     const expansion = ensureExpansionState(course, index);
     const view = uiModel.getCourseView(course, getSemesterFocus());
+    if (currentView === "attendance") {
+      const article = createElement("article", "absence-course");
+      const button = createElement("button", "absence-toggle");
+      button.type = "button";
+      button.dataset.courseKey = expansion.courseKey;
+      button.setAttribute("aria-expanded", String(expansion.expanded));
+      button.append(createElement("span", "absence-name", view.name), attendanceUi.comparison(view));
+      button.addEventListener("click", () => toggleCourse(expansion.courseKey));
+      article.append(button);
+      if (expansion.expanded) article.append(attendanceUi.detail(view));
+      return article;
+    }
     const changeStatus = course.recentChangeStatus || course.changeStatus;
     const stateClass = view.state === "error"
       ? "state-error"
@@ -793,6 +796,7 @@
     }
 
     toggleButton.type = "button";
+    toggleButton.dataset.courseKey = expansion.courseKey;
     toggleButton.setAttribute("aria-expanded", String(expansion.expanded));
     toggleButton.setAttribute("aria-label", `${expansion.expanded ? "Recolher detalhes de" : "Ver detalhes de"} ${displayName}`);
     toggleButton.addEventListener("click", (event) => {
@@ -815,16 +819,26 @@
     elements.courses.textContent = "";
     elements.controls.hidden = true;
     elements.courseListHeading.hidden = true;
-    elements.lastUpdated.textContent = formatDate(data?.updatedAt);
+    elements.overview.hidden = true;
+    elements.overview.replaceChildren();
+    elements.barNote.hidden = true;
+    const showGrades = currentView === "grades";
+    elements.filters.hidden = !showGrades;
+    elements.focusControl.hidden = !showGrades;
+    elements.lastUpdated.textContent = showGrades && data?.source === "attendance"
+      ? data.gradesUpdatedAt ? `Notas de ${formatDateValue(data.gradesUpdatedAt)}` : "Notas não coletadas"
+      : formatDate(data?.updatedAt);
     syncSemesterFocusControl();
 
     if (!data) {
-      setStatus(
-        effectiveMode === privacyStorage.PUBLIC_MODE
-          ? "Por privacidade, clique em Atualizar para confirmar seus dados neste uso."
-          : "Clique em Atualizar para buscar suas notas no SIGAA.",
-        ""
-      );
+      const empty = createElement("div", "empty-results");
+      empty.append(createElement("strong", "", "Nenhuma coleta neste dispositivo"),
+        createElement("p", "", "Entre no SIGAA e escolha Atualizar faltas ou Atualizar tudo para incluir as notas."));
+      const open = createElement("button", "secondary-button", "Abrir SIGAA");
+      open.type = "button";
+      open.addEventListener("click", () => openSigaaPortal().catch((error) => setStatus(error.message, "warning")));
+      empty.append(open);
+      setStatusContent(empty, "");
       return;
     }
 
@@ -836,12 +850,21 @@
     const courses = data.courses || [];
 
     if (courses.length === 0) {
-      setStatus("Nenhuma disciplina com notas foi encontrada.", "warning");
+      setStatus("Nenhuma disciplina encontrada.", "warning");
       return;
     }
 
-    const summary = renderOverallSummary(courses);
-    setStatusContent(summary.element, summary.hasWarning ? "overview has-warning" : "overview");
+    if (!observedBackgroundRefresh && !elements.status.classList.contains("warning")) setStatus("");
+    if (showGrades) {
+      const summary = renderOverallSummary(courses);
+      elements.overview.className = summary.hasWarning ? "status overview has-warning" : "status overview";
+      elements.overview.append(summary.element);
+      elements.overview.hidden = false;
+    } else {
+      elements.overview.className = "";
+      attendanceUi.summary(elements.overview, courses);
+      elements.barNote.hidden = false;
+    }
     elements.controls.hidden = false;
 
     const filteredCourses = getFilteredCourses(courses);
@@ -879,13 +902,7 @@
   }
 
   async function openSigaaPortal() {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-
-    if (!Number.isInteger(tab?.id)) {
-      throw new Error("Não foi possível localizar a aba atual.");
-    }
-
-    await chrome.tabs.update(tab.id, { url: PORTAL_URL });
+    await chrome.tabs.create({ url: PORTAL_URL });
   }
 
   function renderRefreshFailure(result) {
@@ -920,6 +937,7 @@
 
   function renderRefreshResult(data) {
     if (data?.ok) {
+      setStatus("");
       renderData(data);
       return;
     }
@@ -934,16 +952,11 @@
 
   function setRefreshRunning(running) {
     elements.refreshButton.disabled = running;
-    elements.refreshButton.classList.toggle("is-refreshing", running);
-    elements.refreshButton.title = running ? "Atualizando..." : "Atualizar";
-    elements.refreshButton.setAttribute("aria-label", running ? "Atualizando" : "Atualizar");
+    elements.clearDataButton.disabled = running;
+    elements.quickButton.disabled = running;
+    elements.settingsButton.disabled = running;
     elements.cancelRefreshButton.hidden = !running;
-
-    const srText = elements.refreshButton.querySelector(".sr-only");
-    if (srText) {
-      srText.textContent = running ? "Atualizando" : "Atualizar";
-    }
-
+    if (!elements.privacySettings.hidden) updateSettingsContent();
   }
 
   function renderRefreshProgress(status = {}) {
@@ -958,7 +971,7 @@
 
     const content = createElement("div", "refresh-progress");
     const heading = createElement("div", "refresh-progress-heading");
-    heading.appendChild(createElement("strong", "", "Atualizando notas"));
+    heading.appendChild(createElement("strong", "", status.scope === "attendance" ? "Atualizando faltas" : "Atualizando dados"));
     heading.appendChild(createElement("span", "", total ? `${completed} de ${total}` : "Em andamento"));
     content.appendChild(heading);
     const currentCourseElement = createElement("p", "", currentCourse);
@@ -1042,10 +1055,10 @@
     chrome.runtime.sendMessage({ type: "acknowledgeRefreshResult", consumer: "popup" }).catch(() => {});
   }
 
-  async function refreshGrades() {
+  async function refreshGrades(scope) {
     observedBackgroundRefresh = true;
     setRefreshRunning(true);
-    renderRefreshProgress();
+    renderRefreshProgress({ scope });
     let sourceTabId;
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -1054,17 +1067,13 @@
       }
     } catch (_error) {}
 
-    chrome.runtime.sendMessage({ type: "startRefresh", sourceTabId })
+    chrome.runtime.sendMessage({ type: "startRefresh", sourceTabId, scope })
       .catch((error) => {
         observedBackgroundRefresh = false;
         stopRefreshStatusPolling();
         setRefreshRunning(false);
 
-        if (effectiveMode === privacyStorage.PUBLIC_MODE) {
-          renderData(null);
-        }
-
-        setStatus(error.message || "Falha ao atualizar notas.", "warning");
+        setStatus(error.message || "Falha ao atualizar os dados.", "warning");
       });
     startRefreshStatusPolling();
   }
@@ -1140,7 +1149,7 @@
       const active = button.dataset.deviceMode === displayedMode;
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
-      button.disabled = isIncognito;
+      button.disabled = isIncognito || observedBackgroundRefresh;
     });
 
     elements.incognitoNote.hidden = !isIncognito;
@@ -1253,7 +1262,16 @@
     await showDashboard({ reload: true });
   }
 
-  elements.refreshButton.addEventListener("click", refreshGrades);
+  elements.refreshButton.addEventListener("click", () => refreshGrades("all"));
+  elements.quickButton.addEventListener("click", () => refreshGrades("attendance"));
+  const views = document.querySelectorAll("[data-view]");
+  views.forEach((button) => button.addEventListener("click", () => {
+    currentView = button.dataset.view;
+    expandedCourseId = "";
+    hideTooltip();
+    views.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+    if (currentData) renderData(currentData);
+  }));
   elements.cancelRefreshButton.addEventListener("click", async () => {
     const status = await chrome.runtime.sendMessage({ type: "getRefreshStatus" });
     if (status?.running) {
@@ -1358,13 +1376,14 @@
 
   chrome.runtime.onMessage?.addListener((message) => {
     if (message?.type !== "refreshStatusChanged") return false;
-    observedBackgroundRefresh = Boolean(message.status?.running || message.status?.response);
+    observedBackgroundRefresh = true;
     startRefreshStatusPolling();
     return false;
   });
 
   initializePrivacy().catch((error) => {
     elements.refreshButton.hidden = true;
+    elements.quickButton.hidden = true;
     elements.openDashboardButton.hidden = true;
     elements.settingsButton.hidden = true;
     elements.dashboard.hidden = false;

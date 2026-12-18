@@ -43,7 +43,7 @@
       if (entity[0] === "#") {
         const isHex = entity[1]?.toLowerCase() === "x";
         const codePoint = parseInt(entity.slice(isHex ? 2 : 1), isHex ? 16 : 10);
-        return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : match;
+        return Number.isFinite(codePoint) && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : match;
       }
 
       return Object.prototype.hasOwnProperty.call(ENTITY_MAP, entity)
@@ -136,10 +136,21 @@
     return inputs["javax.faces.ViewState"] || "";
   }
 
-  function extractFormAction(html, formId) {
-    const formHtml = extractFormHtml(html, formId);
+  function formAction(formHtml) {
     const openTag = formHtml.match(/<form\b[^>]*>/i)?.[0] || "";
     return getAttr(openTag, "action") || "/sigaa/ava/index.jsf";
+  }
+
+  function extractFormAction(html, formId) {
+    return formAction(extractFormHtml(html, formId));
+  }
+
+  function extractJsfForm(html, formId) {
+    const form = extractFormHtml(html, formId);
+    const inputs = extractHiddenInputs(form);
+    return inputs["javax.faces.ViewState"]
+      ? { action: formAction(form), inputs: { [formId]: formId, ...inputs } }
+      : null;
   }
 
   function parseJsfParams(onclick) {
@@ -357,11 +368,11 @@
       .filter(Boolean);
   }
 
-  function extractVerNotasAction(html) {
-    const anchors = matchAll(html, /<a\b[^>]*>[\s\S]*?<\/a>/gi);
+  function extractMenuAction(html, label) {
+    const anchors = matchAll(extractFormHtml(html, "formMenu"), /<a\b[^>]*>[\s\S]*?<\/a>/gi);
 
     for (const [anchor] of anchors) {
-      if (normalizeKey(stripTags(anchor)) !== "ver notas") {
+      if (normalizeKey(stripTags(anchor)) !== label) {
         continue;
       }
 
@@ -370,18 +381,34 @@
       const params = parseJsfParams(onclick);
       const actionParam = Object.keys(params)[0] || "";
 
-      if (!actionParam) {
+      if (!actionParam || parseFormIdFromOnclick(onclick, "formMenu") !== "formMenu") {
         continue;
       }
 
       return {
-        formId: parseFormIdFromOnclick(onclick, "formMenu"),
+        formId: "formMenu",
         actionParam,
         params
       };
     }
 
     return null;
+  }
+
+  function extractVerNotasAction(html) {
+    return extractMenuAction(html, "ver notas");
+  }
+
+  function extractFrequencyAction(html) {
+    return extractMenuAction(html, "frequencia");
+  }
+
+  function extractEnrollment(html) {
+    const text = normalizeComparableText(stripTags(html));
+    const matches = matchAll(text, /\bmatricula\s*:\s*(\d{5,})\b/g);
+    const ids = [...new Set(matches.map((match) => match[1]))];
+    if (ids.length > 1) throw new Error("O SIGAA retornou matrículas diferentes.");
+    return ids[0] || "";
   }
 
   function extractCurrentCourse(html) {
@@ -415,7 +442,8 @@
     const headerTitle = text.match(/(\d{5,})\s*-\s*([A-ZÀ-Ú0-9\s]+?)\s*-\s*T[0-9A-Z]/i);
 
     if (!headerTitle) {
-      return null;
+      const heading = extractCourseTitleFromGradesPage(source);
+      return heading.code ? heading : null;
     }
 
     const parsedName = normalizeText(headerTitle[2]);
@@ -449,9 +477,8 @@
     }
 
     const markerIndex = normalized.indexOf("carga horaria ministrada");
-    const source = markerIndex >= 0
-      ? normalized.slice(Math.max(0, markerIndex - 300), markerIndex + 80)
-      : normalized;
+    if (markerIndex < 0) return null;
+    const source = normalized.slice(Math.max(0, markerIndex - 300), markerIndex + 80);
     const generic = source.match(/(?:^|[^\d/])(\d{1,4})\s+\/\s+(\d{1,4})(?!\d|\/)/);
 
     if (!generic) {
@@ -503,6 +530,48 @@
       aulasTotal: ratio.aulasTotal,
       percentualCargaMinistrada
     };
+  }
+
+  function frequencyTable(table, totals, details) {
+    let dateIndex = -1;
+    let countIndex = -1;
+    for (const [row] of matchAll(table, /<tr\b[^>]*>[\s\S]*?<\/tr>/gi)) {
+      const cells = matchAll(row, /<(td|th)\b[^>]*>([\s\S]*?)<\/\1>/gi)
+        .map(([, , content]) => normalizeComparableText(stripTags(content)));
+      const column = cells.findIndex((cell) => /^(faltas|ausencias|qtd\.? de faltas)$/.test(cell));
+      if (column >= 0) {
+        dateIndex = cells.findIndex((cell) => /^(data|dia|data da aula)$/.test(cell));
+        countIndex = column;
+        continue;
+      }
+      if (dateIndex < 0 || countIndex < 0) continue;
+      const count = cells[countIndex];
+      const date = cells[dateIndex];
+      if (!/^\d{1,4}$/.test(count)) continue;
+      if (/^total:?$/.test(cells[0])) totals.add(Number(count));
+      else if (/^(?:0[1-9]|[12]\d|3[01])\/(?:0[1-9]|1[0-2])\/\d{4}$/.test(date) && Number(count) > 0) {
+        details.push({ date, faltas: Number(count) });
+      }
+    }
+  }
+
+  function parseFrequencyPage(html) {
+    // A tabela pode listar apenas parte das datas. Nunca somar presenças, ícones ou linhas vazias.
+    const visible = String(html || "")
+      .replace(/<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, " ")
+      .replace(/<input\b[^>]*>/gi, "");
+    const source = stripHiddenElements(visible);
+    const totals = new Set();
+    const details = [];
+    const text = normalizeComparableText(stripTags(source));
+    const explicit = /\b(?:total de faltas|faltas totais|total de ausencias)\s*:?\s*(\d{1,4})(?!\w|[.,]\d|\s*[%/])/g;
+    for (const [, value] of matchAll(text, explicit)) totals.add(Number(value));
+    for (const [table] of matchAll(source, /<table\b[^>]*>[\s\S]*?<\/table>/gi)) {
+      frequencyTable(table, totals, details);
+    }
+    const faltas = totals.size === 1 ? [...totals][0] : null;
+    const detailedCount = details.reduce((sum, entry) => sum + entry.faltas, 0);
+    return { faltas, details: faltas != null && detailedCount <= faltas ? details : [] };
   }
 
   function extractTableNear(html, markerText) {
@@ -1297,13 +1366,17 @@
     extractEnrollmentCertificateAction,
     extractEnrollmentCourses,
     extractFormAction,
+    extractJsfForm,
     extractAttendance,
     extractPortalCourses,
     extractVerNotasAction,
+    extractFrequencyAction,
+    extractEnrollment,
     extractViewState,
     isAuthenticationPage,
     isLoginPage,
     normalizeText,
+    parseFrequencyPage,
     parseGradesPage,
     parseJsfParams,
     stripTags

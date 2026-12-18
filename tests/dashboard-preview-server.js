@@ -18,7 +18,7 @@ const sampleData = {
       year: "2026",
       teachers: ["DANIELA SCHITTLER"],
       summary: { mediaAnual: "6,8", faltas: "4", situacao: "CURSANDO" },
-      attendance: { aulasMinistradas: 80, aulasTotal: 120 },
+      attendance: { faltas: 6, details: [{ date: "22/04/2026", faltas: 2 }], aulasMinistradas: 80, aulasTotal: 120 },
       performance: {
         semesters: [
           {
@@ -57,7 +57,7 @@ const sampleData = {
       year: "2026",
       teachers: ["MARIA ANGELICA FIGUEIREDO OLIVEIRA"],
       summary: { mediaAnual: "", faltas: "8", situacao: "MATRICULADO" },
-      attendance: { aulasMinistradas: 72, aulasTotal: 100 },
+      attendance: { faltas: 26, aulasMinistradas: 72, aulasTotal: 100 },
       performance: {
         semesters: [
           { number: 1, label: "1º semestre", assessments: [], result: { sourceKey: "semester:1:result", role: "semester_result", label: "Resultado do 1º semestre", value: "6,5", numericValue: 6.5, rawValue: "6,5", availability: "available", evidence: "unit-column", finality: "unknown" } },
@@ -97,13 +97,25 @@ const mock = `<script>
       failedCourses: []
     }
   };
+  const state = new URLSearchParams(location.search).get("state");
+  if (state === "empty") {
+    delete values["sigaa-grade-monitor:data:v4"];
+    delete values["infosigaa:collection-receipt:v1"];
+  }
+  if (state === "error") values["infosigaa:collection-receipt:v1"].outcome = "failed";
+  let statusMock = { running: state === "refreshing", currentCourseName: "Física", completedCourses: 1, totalCourses: 2 };
   const area = {
     get(keys, callback) { const result = {}; (Array.isArray(keys) ? keys : Object.keys(values)).forEach((key) => { if (key in values) result[key] = values[key]; }); callback(result); },
     set(next, callback) { Object.assign(values, next); callback && callback(); },
     remove(keys, callback) { (Array.isArray(keys) ? keys : [keys]).forEach((key) => delete values[key]); callback && callback(); }
   };
   window.chrome = {
-    runtime: { lastError: null, sendMessage: async (message) => message.type === "getRefreshStatus" ? { ok: true, running: false, response: null } : { ok: true } },
+    runtime: { lastError: null, sendMessage: async (message) => {
+      if (message.type === "getRefreshStatus") return statusMock;
+      if (message.type === "startRefresh") statusMock = { ...statusMock, running: true, scope: message.scope };
+      if (message.type === "cancelRefresh") statusMock.running = false;
+      return { ok: true };
+    } },
     storage: { local: area, session: area },
     extension: { inIncognitoContext: false },
     tabs: { create: async () => ({}) }
@@ -115,7 +127,7 @@ http.createServer((request, response) => {
   const pathname = new URL(request.url, "http://127.0.0.1").pathname;
   const requested = pathname === "/" ? "dashboard.html" : pathname.slice(1);
   const file = path.resolve(root, requested);
-  if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+  if (!/^(dashboard\.(html|js|css)|src\/[a-z-]+\.(js|css)|icons\/icon-32.png)$/.test(requested) || !file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
     response.writeHead(404).end("Not found");
     return;
   }

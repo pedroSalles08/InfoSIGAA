@@ -154,8 +154,8 @@ async function run() {
   assert.strictEqual(totalFailure.cachedData.needsAcademicModelRefresh, true);
   assert.strictEqual(
     fetchCount,
-    4,
-    "A atualização completa não deve requisitar o atestado de matrícula."
+    5,
+    "Três turmas e os dois menus da única turma reconhecida, sem GET redundante."
   );
 
   console.log("session-expiry-smoke-ok");

@@ -13,6 +13,14 @@ const checksumPath = `${archivePath}.sha256`;
 
 assert.ok(fs.existsSync(script), "O script de empacotamento deve existir.");
 
+const packageSource = fs.readFileSync(script, "utf8");
+for (const page of ["popup.html", "dashboard.html"]) {
+  const html = fs.readFileSync(path.join(root, page), "utf8");
+  for (const [, source] of html.matchAll(/(?:src|href)="(src\/[^"]+)"/g)) {
+    assert.ok(packageSource.includes(`"${source}"`), `${source} de ${page} deve entrar no ZIP.`);
+  }
+}
+
 const success = spawnSync(
   "pwsh",
   ["-NoProfile", "-File", script, "-ExpectedTag", `v${manifest.version}`],
