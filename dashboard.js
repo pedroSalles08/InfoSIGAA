@@ -106,7 +106,7 @@
     if (view.preservedCourses.length) {
       const preserved = create("ul", "preserved-list");
       view.preservedCourses.forEach((course) => {
-        const timestamp = collectionReceipt?.scope === "attendance" ? course.attendance?.updatedAt : course.updatedAt;
+        const timestamp = course.attendanceError || collectionReceipt?.scope === "attendance" ? course.attendance?.updatedAt : course.updatedAt;
         const date = timestamp ? ` · dados de ${formatDate(timestamp)}` : "";
         preserved.appendChild(create("li", "", `${uiModel.courseName(course)}${date}`));
       });
@@ -157,7 +157,7 @@
 
   function rowState(course, view) {
     if (course.attendanceError && !course.error && collectionReceipt?.outcome !== "failed") {
-      return { text: course.stale ? "Frequência anterior" : "Falha em Frequência", tone: "warning", className: "has-exception" };
+      return { text: course.attendance?.faltas != null ? "Frequência anterior" : "Falha em Frequência", tone: "warning", className: "has-exception" };
     }
     const receiptFailed = collectionReceipt?.outcome === "failed" ||
       (collectionReceipt?.failedCourses || []).some((item) => item.courseId && item.courseId === courseKey(course));
@@ -213,7 +213,7 @@
     }
 
     const attendanceColumn = create("div", "detail-section");
-    attendanceColumn.append(create("p", "detail-label", "Faltas por fonte"), attendanceUi.detail(view));
+    attendanceColumn.append(create("p", "detail-label", "Faltas por fonte"), attendanceUi.detail(view, simulationSettings.attendanceMode));
     const performance = view.performance;
     const focus = focusSemester();
     const other = focus === 1 ? 2 : 1;
@@ -531,7 +531,7 @@
       if (course.code) name.appendChild(create("span", "course-code", String(course.code)));
       row.append(
         name,
-        attendanceUi.comparison(view),
+        attendanceUi.comparison(view, simulationSettings.attendanceMode),
         rowMetric(`Resultado S${focusSemester()}`, view.focusResult, true),
         rowMetric("Média anual no SIGAA", view.annualAverage),
         create("span", `row-state ${state.tone}`.trim(), state.text)
@@ -565,7 +565,27 @@
     const courses = currentData?.courses || [];
     document.querySelector(".courses-section").hidden = !courses.length;
     elements["attendance-section"].hidden = !courses.length;
-    attendanceUi.summary(elements["attendance-overview"], courses);
+    const mode = simulationSettings.attendanceMode;
+    const component = mode === "component";
+    document.getElementById("absence-column").textContent = component ? "Faltas · margem estimada" : "Faltas na chamada";
+    for (const option of document.querySelectorAll('option[value="margin"], option[value="limit"]')) {
+      option.hidden = option.disabled = !component;
+      if (!component && option.selected) option.parentElement.selectedIndex = 0;
+    }
+    attendanceUi.summary(elements["attendance-overview"], courses, mode, currentData, true);
+    const total = model.getGlobalAttendance(courses);
+    const input = document.getElementById("extra-absences");
+    const output = document.getElementById("projection-result");
+    document.getElementById("absence-projection").hidden = mode !== "annual" || !total.complete;
+    input.value = "0";
+    input.oninput = () => {
+      const extra = input.valueAsNumber;
+      output.textContent = !Number.isSafeInteger(extra) || extra < 0 || extra > total.aulasTotal - total.faltas
+        ? "Informe uma quantidade inteira dentro da carga anual."
+        : `Projeção de ${total.faltas + extra} faltas · ${attendanceUi.margin(total.margemFaltas - extra)}`;
+    };
+    if (mode === "annual" && total.complete) input.oninput();
+    else output.textContent = "";
     const gradesAt = currentData?.gradesUpdatedAt ?? currentData?.updatedAt;
     elements["grades-date"].textContent = gradesAt ? `Última consulta de notas em ${formatDateTime(gradesAt)}` : "Notas não consultadas";
     renderBulletin();
@@ -581,7 +601,8 @@
       storage.loadCollectionReceipt(privacyContext),
       storage.loadSimulationSettings(privacyContext)
     ]);
-    if (previous && (!currentData || storage.extractOwner(previous)?.enrollment !== storage.extractOwner(currentData)?.enrollment)) {
+    if (currentData) currentData.courses = model.annualCourses(currentData.courses);
+    if (previous && (!currentData || uiModel.selectedYear(previous) !== selectedYear() || storage.extractOwner(previous)?.enrollment !== storage.extractOwner(currentData)?.enrollment)) {
       expandedCourseId = "";
       simulatorCourseId = "";
       scenarioDrafts.clear();
@@ -793,7 +814,10 @@
       readPrivacyContext().then(loadData).catch((error) => setStatus(error.message, "warning"));
       return;
     }
-    const relevant = changes[storage.UI_PREFERENCES_KEY] ||
+    const modeChanged = Object.entries(changes).some(([key, change]) =>
+      (key === storage.SIMULATION_SETTINGS_KEY || key.startsWith(storage.SESSION_SIMULATION_SETTINGS_PREFIX)) &&
+      change.newValue?.attendanceMode !== change.oldValue?.attendanceMode);
+    const relevant = modeChanged || changes[storage.UI_PREFERENCES_KEY] ||
       changes[storage.DATA_KEY] ||
       Object.keys(changes).some((key) => key.startsWith(storage.SESSION_DATA_PREFIX)) ||
       changes[storage.COLLECTION_RECEIPT_KEY] ||

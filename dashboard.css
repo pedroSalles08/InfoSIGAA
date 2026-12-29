@@ -203,3 +203,13 @@ h1 { font-size: 24px; } h2 { font-size: 20px; } h3 { font-size: 15px; }
 }
 .row-value.primary strong.unavailable { font-size: 12px; }
 .simulator { scroll-margin-top: 85px; }
+
+#absence-projection:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+#extra-absences { width: 82px; margin-left: 8px; }
+#projection-result { color: var(--text-strong); font-variant-numeric: tabular-nums; }

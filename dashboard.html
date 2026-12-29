@@ -41,7 +41,11 @@
           <span id="grades-date"></span>
         </div>
         <div id="attendance-overview"></div>
-        <p class="attendance-note">As barras mostram quanto do limite estimado de 25% foi usado. O curso pode considerar cada disciplina ou a etapa inteira. Confira a regra da sua instituição.</p>
+        <p class="attendance-note">O limite estimado de 25% depende da modalidade escolhida nas configurações do popup.</p>
+        <div id="absence-projection" hidden>
+          <label>Simular mais aulas perdidas <input id="extra-absences" type="number" min="0" step="1" value="0"></label>
+          <output for="extra-absences" id="projection-result"></output>
+        </div>
       </section>
 
       <section class="courses-section" aria-labelledby="courses-title">
@@ -73,7 +77,7 @@
         </div>
         <div class="course-list-shell">
           <div class="course-columns" aria-hidden="true">
-            <span>Disciplina</span><span>Faltas · margem estimada</span><span id="focus-column-label">Resultado</span><span>Média anual no SIGAA</span><span>Estado</span><span></span>
+            <span>Disciplina</span><span id="absence-column">Faltas</span><span id="focus-column-label">Resultado</span><span>Média anual no SIGAA</span><span>Estado</span><span></span>
           </div>
           <div id="courses" class="course-list"></div>
         </div>

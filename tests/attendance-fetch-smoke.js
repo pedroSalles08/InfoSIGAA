@@ -62,6 +62,11 @@ async function run(responses, { scope = "attendance", html = first, context = { 
 }
 
 (async () => {
+  const blankTable = grades.replace(/<td>\d,\d<\/td>/g, "<td>--</td>");
+  const blank = parseGrades(blankTable);
+  const zero = parseGrades(blankTable.replace("<td>--</td>", "<td>0</td>"));
+  assert.deepEqual(ui.filterCourses([blank, zero], { filter: "no-grades" }), [blank]);
+  assert.equal(ui.courseHasGrades(zero), true);
   local.values[storage.DATA_KEY] = structuredClone(old);
   const data = await run([room, frequency]);
   assert.equal(data.collectionReceipt.scope, "attendance");

@@ -42,6 +42,22 @@
 
   let tooltipElement = null;
   let tooltipTarget = null;
+  const mode = document.getElementById("attendance-mode");
+
+  async function loadMode() {
+    const settings = await privacyStorage.loadSimulationSettings(getPrivacyContext());
+    mode.value = settings.attendanceMode;
+  }
+
+  mode.addEventListener("change", async () => {
+    const context = getPrivacyContext();
+    const settings = await privacyStorage.loadSimulationSettings(context);
+    if (!await privacyStorage.saveSimulationSettings(context, { ...settings, attendanceMode: mode.value })) {
+      await loadMode();
+      setStatus("Não foi possível salvar a modalidade.", "warning");
+    }
+  });
+
   let currentData = null;
   let uiPreferences = { semesterFocusByYear: {} };
   let searchQuery = "";
@@ -354,6 +370,7 @@
   }
 
   function renderCompactAttendance(course) {
+    if (mode.value !== "component") return null;
     const metrics = getAttendanceMetrics(course);
 
     if (!metrics || metrics.aulasMinistradas == null || metrics.aulasTotal == null) {
@@ -372,6 +389,7 @@
   }
 
   function renderExpandedAttendance(course) {
+    if (mode.value !== "component") return null;
     const metrics = getAttendanceMetrics(course);
 
     if (!metrics || metrics.aulasMinistradas == null || metrics.aulasTotal == null) {
@@ -390,7 +408,7 @@
     [
       { label: "Aulas", value: `${metrics.aulasMinistradas}/${metrics.aulasTotal}` },
       { label: "Carga ministrada", value: formatPercent(metrics.percentualCargaMinistrada) },
-      { label: metrics.source === "frequency" ? "Frequência · faltas" : "Ver Notas · faltas", value: metrics.faltas == null ? "Não informado" : String(metrics.faltas) },
+      { label: "Frequência · faltas", value: metrics.faltas == null ? "Não informado" : String(metrics.faltas) },
       { label: "Presença calculada", value: metrics.presencaAtual == null ? "Não informada" : formatPercent(metrics.presencaAtual), highlight: true },
       {
         label: "Máx. possível",
@@ -729,10 +747,10 @@
       button.type = "button";
       button.dataset.courseKey = expansion.courseKey;
       button.setAttribute("aria-expanded", String(expansion.expanded));
-      button.append(createElement("span", "absence-name", view.name), attendanceUi.comparison(view));
+      button.append(createElement("span", "absence-name", view.name), attendanceUi.comparison(view, mode.value));
       button.addEventListener("click", () => toggleCourse(expansion.courseKey));
       article.append(button);
-      if (expansion.expanded) article.append(attendanceUi.detail(view));
+      if (expansion.expanded) article.append(attendanceUi.detail(view, mode.value));
       return article;
     }
     const changeStatus = course.recentChangeStatus || course.changeStatus;
@@ -825,7 +843,7 @@
     const showGrades = currentView === "grades";
     elements.filters.hidden = !showGrades;
     elements.focusControl.hidden = !showGrades;
-    elements.lastUpdated.textContent = showGrades && data?.source === "attendance"
+    elements.lastUpdated.textContent = showGrades && data?.gradesUpdatedAt != null
       ? data.gradesUpdatedAt ? `Notas de ${formatDateValue(data.gradesUpdatedAt)}` : "Notas não coletadas"
       : formatDate(data?.updatedAt);
     syncSemesterFocusControl();
@@ -847,7 +865,7 @@
       return;
     }
 
-    const courses = data.courses || [];
+    const courses = academicModel.annualCourses(data.courses);
 
     if (courses.length === 0) {
       setStatus("Nenhuma disciplina encontrada.", "warning");
@@ -862,8 +880,8 @@
       elements.overview.hidden = false;
     } else {
       elements.overview.className = "";
-      attendanceUi.summary(elements.overview, courses);
-      elements.barNote.hidden = false;
+      attendanceUi.summary(elements.overview, courses, mode.value, data);
+      elements.barNote.hidden = Boolean(mode.value);
     }
     elements.controls.hidden = false;
 
@@ -1025,6 +1043,7 @@
     setRefreshRunning(false);
 
     if (status?.response?.ok) {
+      await loadMode();
       renderRefreshResult(status.response.data);
       acknowledgeRefreshResult();
       return;
@@ -1121,7 +1140,7 @@
     if (reload) {
       const [storedData, preferences] = await Promise.all([
         privacyStorage.loadData(getPrivacyContext()),
-        privacyStorage.getUiPreferences()
+        privacyStorage.getUiPreferences(), loadMode()
       ]);
       uiPreferences = preferences;
       renderData(storedData);
@@ -1240,7 +1259,7 @@
           button.setAttribute("aria-pressed", String(selected));
         });
         await showDashboard({
-          reload: false,
+          reload: true,
           message: "Dados da extensão apagados. Sua sessão do SIGAA continua aberta."
         });
       }

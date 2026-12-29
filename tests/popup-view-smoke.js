@@ -48,6 +48,7 @@ const context = vm.createContext({
     getPrivacyState: async () => ({ deviceMode: "personal" }),
     getEffectiveMode: () => "personal",
     loadData: async () => data,
+    loadSimulationSettings: async () => ({ attendanceMode: "annual" }),
     getUiPreferences: async () => ({})
   }
 });
@@ -59,7 +60,7 @@ setImmediate(() => {
   assert.equal(list.children.length, 6);
   assert.equal(list.children[0].className, "absence-course");
   assert.match(list.textContent, /10 faltas/);
-  assert.doesNotMatch(list.textContent, /Média anual/);
+  assert.doesNotMatch(list.textContent, /Média anual|margem|No limite/);
   assert.equal(byId("focus-control").hidden, true);
   views[1].click();
   assert.equal(views[0].attributes["aria-pressed"], "false");

@@ -20,8 +20,8 @@ assert.doesNotMatch(html, /Visão anual|attendance-summary|annual-simulator|cust
 assert.match(html, /Faltas e frequência/);
 assert.match(html, /limite estimado de 25%/);
 assert.match(script, /scope: "attendance"/);
-assert.match(script, /attendanceUi.comparison\(view\)/);
-assert.match(script, /attendanceUi.detail\(view\)/);
+assert.match(script, /attendanceUi.comparison\(view, simulationSettings.attendanceMode\)/);
+assert.match(script, /attendanceUi.detail\(view, simulationSettings.attendanceMode\)/);
 assert.match(script, /Descartar hipóteses/);
 assert.match(script, /scenarioDrafts.clear/);
 assert.match(styles, /prefers-reduced-motion/);

@@ -61,6 +61,15 @@
           <p id="settings-description" class="settings-option-description"></p>
           <p id="incognito-note" class="settings-note" hidden>Na janela anônima, o modo compartilhado é usado automaticamente.</p>
         </div>
+        <div class="settings-group">
+          <label class="settings-label" for="attendance-mode">Regra de frequência</label>
+          <select id="attendance-mode">
+            <option value="">Escolher modalidade</option>
+            <option value="annual">Técnico integrado · anual</option>
+            <option value="component">Por disciplina</option>
+          </select>
+          <p class="settings-option-description">No integrado, os 75% de presença valem para o conjunto anual. Por disciplina, cada componente tem seu próprio limite.</p>
+        </div>
         <div class="settings-danger">
           <div><strong>Dados acadêmicos</strong><p>Apaga notas, frequência e histórico de mudanças desta extensão.</p></div>
           <button id="clear-data-button" class="danger-button" type="button">Limpar dados</button>
@@ -107,7 +116,7 @@
           <h2>Disciplinas</h2>
           <span id="course-count" aria-live="polite"></span>
         </div>
-        <p id="bar-note" hidden>Barras até o limite estimado de 25% por disciplina. A regra do curso pode variar.</p>
+        <p id="bar-note" hidden>Escolha a regra de frequência em Configurações para ver o limite estimado de 25%.</p>
         <section id="courses" class="courses" aria-label="Disciplinas"></section>
       </section>
     </main>

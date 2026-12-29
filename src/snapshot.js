@@ -212,6 +212,20 @@
     };
   }
 
+  const model = globalThis.InfoSigaaAcademicModel || require("./academic-model.js");
+
+  function compareAnnual(data, previous) {
+    const total = model.getGlobalAttendance(data.courses);
+    const baseline = previous?.annualBaseline;
+    const ids = JSON.stringify(data.courses.map(c => [c.year, c.courseId]).sort());
+    const comparable = total.covered && baseline?.ids === ids;
+    return {
+      ...data,
+      annualDelta: comparable ? total.faltas - baseline.faltas : null,
+      annualBaseline: total.covered ? { ids, faltas: total.faltas, at: data.updatedAt } : baseline
+    };
+  }
+
   function frequencyChange(course, previous, detectedAt) {
     const before = previous?.attendance?.faltas;
     const after = course.attendance?.faltas;
@@ -258,7 +272,7 @@
         changes: quick ? course.changes : [], attendanceError: "Turma ausente na lista atual." });
     }
     const gradesRead = !quick && results.some(c => !c.error && !c.gradesError);
-    return {
+    return compareAnnual({
       ok: true, status: "ok", schemaVersion: 4, updatedAt,
       preferences: previousData?.preferences || {},
       source: quick ? "attendance" : "all",
@@ -267,7 +281,7 @@
       courses,
       errors: courses.filter(c => c.error || c.refreshError || c.attendanceError).length,
       noGrades: courses.filter(c => c.noGrades).length
-    };
+    }, previousData);
   }
 
   function indexPreviousCourses(previousData) {
@@ -284,7 +298,7 @@
     const previousCourses = indexPreviousCourses(previousData);
     const detectedAt = currentData.updatedAt || new Date().toISOString();
 
-    return {
+    return compareAnnual({
       ...currentData,
       courses: (currentData.courses || []).map((course) => {
         const previous = previousCourses.get(course.courseId);
@@ -292,7 +306,7 @@
         const annotated = annotateCourseChanges(course, previous, detectedAt);
         return { ...annotated, frequencyChange: frequencyChange(course, previous, detectedAt) };
       })
-    };
+    }, previousData);
   }
 
   function findUniqueMatchIndex(courses, predicate) {

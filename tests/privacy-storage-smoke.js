@@ -110,6 +110,10 @@ async function run() {
 
   const publicContext = { mode: storage.PUBLIC_MODE, incognito: false };
   const incognitoContext = { mode: storage.PUBLIC_MODE, incognito: true };
+  await storage.saveSimulationSettings(publicContext, { attendanceMode: "annual" });
+  assert.strictEqual((await storage.loadSimulationSettings(publicContext)).attendanceMode, "annual");
+  assert.strictEqual((await storage.loadSimulationSettings(incognitoContext)).attendanceMode, "");
+  assert.strictEqual(local.values[storage.SIMULATION_SETTINGS_KEY], undefined);
   await storage.saveData(publicContext, firstStudent);
   await storage.saveData(incognitoContext, otherStudent);
   assert.strictEqual((await storage.loadData(publicContext)).owner.enrollment, "0000000000");

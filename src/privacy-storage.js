@@ -327,7 +327,8 @@
         weightsBySourceKey
       };
     });
-    return { schemaVersion: 1, byYearAndCourse };
+    const attendanceMode = ["annual", "component"].includes(value?.attendanceMode) ? value.attendanceMode : "";
+    return { schemaVersion: 1, byYearAndCourse, attendanceMode };
   }
 
   async function loadSimulationSettings(context) {

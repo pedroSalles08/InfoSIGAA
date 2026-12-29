@@ -37,59 +37,74 @@
     return track;
   }
 
-  function summary(container, courses) {
+  function signed(n) {
+    return n > 0 ? `+${n}` : String(n);
+  }
+
+  function summary(container, courses, mode, data, dashboard = false) {
     container.replaceChildren();
     container.hidden = !courses.length;
     if (!courses.length) return;
-    const overall = model.getGlobalAttendance(courses);
-    const { faltas, aulasTotal, complete, reportedCount, totalCount, frequencyCount } = overall;
-    const block = node("div", `absence-summary ${overall.status}`);
+    const total = model.getGlobalAttendance(courses);
+    const { faltas, covered, complete, frequencyCount, courseCount, preservedCount, pendingCount } = total;
+    const annual = mode === "annual";
+    const block = node("div", `absence-summary ${annual ? total.status : ""}`);
+    const note = text => block.append(node("p", "absence-sources", text));
     const line = node("div", "absence-headline");
     const amount = node("span", "absence-count");
-    amount.append(node("strong", "", faltas ?? "—"), node("span", "", faltas === 1 ? "falta" : "faltas"));
-    const ratio = node("span", "absence-ratio");
-    ratio.append(node("strong", "", complete ? percent(overall.percentualFaltas) : ""),
-      node("span", "", aulasTotal == null ? "Carga não informada" :
-        `${complete ? "de " : ""}${formatNumber(aulasTotal)} aulas ${totalCount === courses.length ? "previstas" : "conhecidas"}`));
-    line.append(amount, ratio);
-    block.append(line, bar(overall));
-    const estimate = node("div", "absence-estimate");
-    if (complete) {
-      estimate.append(node("strong", "", margin(overall.margemFaltas)),
-        node("span", "", `Limite estimado de 25% · ${overall.limiteFaltas} aulas`));
-    } else {
-      estimate.append(node("strong", "", "Dados parciais"),
-        node("span", "", `Faltas em ${reportedCount}/${courses.length} · Carga em ${totalCount}/${courses.length}`));
+    const year = courses.find(c => c.year)?.year || "";
+    const label = covered ? annual ? `faltas em ${year}` : "faltas nas chamadas" : "faltas · subtotal";
+    amount.append(node("strong", "", faltas ?? "—"), node("span", "", label));
+    line.append(amount);
+    if (annual && complete) {
+      const ratio = node("span", "absence-ratio");
+      ratio.append(node("strong", "", percent(total.consumo)), node("span", "", "do limite"));
+      line.append(ratio);
     }
-    const sources = [];
-    const countLabel = (count) => `${count} ${count === 1 ? "disciplina" : "disciplinas"}`;
-    if (frequencyCount) sources.push(`Frequência em ${countLabel(frequencyCount)}`);
-    if (reportedCount > frequencyCount) sources.push(`Ver Notas em ${countLabel(reportedCount - frequencyCount)}`);
-    const preserved = courses.filter((course) => course.stale || course.attendanceError || course.error).length;
-    if (preserved) sources.push(`${preserved} com falha`);
-    block.append(estimate);
-    if (sources.length) block.append(node("p", "absence-sources", sources.join(" · ")));
+    block.append(line);
+    if (annual && complete) {
+      const estimate = node("div", "absence-estimate");
+      estimate.append(node("strong", "", margin(total.margemFaltas)),
+        node("span", "", `Limite estimado · ${total.limiteFaltas} aulas`));
+      block.append(bar(total), estimate);
+      note(`${formatNumber(total.aulasTotal)} aulas previstas · limite estimado de 25%`);
+    } else if (annual) {
+      note(!covered ? "Cobertura parcial. Margem anual indisponível."
+        : "Limite indisponível. Confira a carga em aulas e as contagens de cada turma.");
+    }
+    if (annual && covered && data?.annualDelta != null) note(`${signed(data.annualDelta)} desde a última consulta comparável`);
+    note(`${frequencyCount}/${courseCount} consultadas · ${preservedCount} anteriores · ${pendingCount} pendentes`);
+    if (dashboard) {
+      note(total.gradesDifference == null ? "Sem comparação completa com Ver Notas."
+        : `Ver Notas · ${faltas - total.gradesDifference} faltas · Diferença nas chamadas ${signed(total.gradesDifference)}`);
+    }
     container.append(block);
   }
 
-  function comparison(view) {
-    const m = view.attendance;
-    const box = node("span", `absence-comparison ${m?.status || "unknown"}`);
+  function comparison(view, mode) {
+    const { attendance: m, course } = view;
+    const component = mode === "component";
+    const box = node("span", `absence-comparison ${component ? m?.status : ""}`);
     const numbers = node("span", "absence-numbers");
+    const change = course.frequencyChange;
     const units = m?.faltas === 1 ? "falta" : "faltas";
-    numbers.append(node("strong", "", m?.faltas == null ? "Não informado" : `${m.faltas} ${units}`),
-      node("span", "", m?.percentualFaltas == null ? "" : `${percent(m.percentualFaltas)} de ${m.aulasTotal} aulas`));
-    const source = m?.source === "frequency" ? "Frequência" : m?.source === "grades" ? "Ver Notas" : "";
+    numbers.append(node("strong", "", m?.faltas == null ? "Pendente" : `${m.faltas} ${units}`));
+    if (change) numbers.append(node("span", "", signed(change.currentValue - change.previousValue)));
     const info = node("span", "absence-caption");
-    const status = view.course.outsideCurrentList ? "Fora da lista atual"
-      : view.course.attendanceError || view.course.stale || view.course.error
-      ? [source, view.course.stale ? "Anterior" : "Falha"].filter(Boolean).join(" · ") : source;
-    info.append(node("span", "", status), node("strong", "", margin(m?.margemFaltas)));
-    box.append(numbers, bar(m), info);
+    const status = course.outsideCurrentList ? "Fora da lista atual" : course.yearUnknown ? "Ano incerto"
+      : course.attendanceError ? "Falha na chamada" : "";
+    const previous = course.attendanceError && m?.faltas != null ? `Anterior · ${formatDateTime(course.attendance.updatedAt)}` : "";
+    info.append(node("span", "", [status, previous].filter(Boolean).join(" · ")));
+    box.append(numbers);
+    if (component) {
+      info.append(node("strong", "", margin(m?.margemFaltas)));
+      box.append(bar(m));
+    }
+    box.append(info);
     return box;
   }
 
-  function detail(view) {
+  function detail(view, mode) {
     const { attendance: m, course } = view;
     const box = node("section", "absence-detail");
     function fact(label, value, date) {
@@ -102,8 +117,8 @@
     fact("Frequência", m?.faltasFrequencia, course.attendance?.updatedAt);
     fact("Ver Notas", m?.faltasRegistradas, course.updatedAt);
     fact("Aulas ministradas / previstas", `${m?.aulasMinistradas ?? "—"} / ${m?.aulasTotal ?? "—"}`);
-    if (m?.limiteFaltas != null) fact("Limite estimado (25%)", `${m.limiteFaltas} aulas`);
-    if (m?.presencaAtual != null) fact("Presença calculada", percent(m.presencaAtual));
+    if (mode === "component" && m?.limiteFaltas != null) fact("Limite estimado (25%)", `${m.limiteFaltas} aulas`);
+    if (m?.presencaAtual != null) fact("Presença nas aulas ministradas", percent(m.presencaAtual));
     if (m?.faltas != null && m.aulasTotal && m.percentualFaltas == null) {
       box.append(node("p", "absence-warning", "Contagens incompatíveis. Confira as faltas e as aulas no SIGAA."));
     }
@@ -120,5 +135,5 @@
     return box;
   }
 
-  globalThis.InfoSigaaAttendanceUi = { summary, comparison, detail };
+  globalThis.InfoSigaaAttendanceUi = { summary, comparison, detail, margin };
 })();

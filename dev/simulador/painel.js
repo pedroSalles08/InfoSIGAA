@@ -53,16 +53,20 @@ async function apply(next, reset = false) {
   const data = SigaaSnapshot.annotateChanges({
     ok: true, status: "ok", schemaVersion: 4, updatedAt, gradesUpdatedAt: updatedAt,
     owner: { enrollment: "0000000000", studentName: "ALUNO TESTE" },
-    courses: next.map(disciplina)
+    courses: next.map(disciplina).map(course => ({
+      ...course, updatedAt, attendance: { ...course.attendance, updatedAt }
+    }))
   }, previous);
-  const ids = data.courses.map((course) => course.courseId);
+  const ids = data.courses.filter(c => c.attendance.faltas != null).map(c => c.courseId);
   await chrome.storage.local.set({
     [scenarioKey]: next,
     [PRIVACY_KEY]: { deviceMode: "personal", onboardingVersion: 1 },
     [DATA_KEY]: data,
     [COLLECTION_RECEIPT_KEY]: {
       schemaVersion: 1, attemptedAt: updatedAt, finishedAt: updatedAt, snapshotAt: updatedAt,
-      outcome: "complete", scope: "all", comparisonBaseAt: previous?.updatedAt || "",
+      outcome: ids.length === next.length ? "complete" : "partial", scope: "all", comparisonBaseAt: previous?.updatedAt || "",
+      failedCourses: data.courses.filter(c => c.attendance.faltas == null)
+        .map(c => ({ courseId: c.courseId, message: "Chamada pendente." })),
       updatedCourseIds: ids, comparableCourseIds: previous ? ids : []
     }
   });
@@ -106,20 +110,35 @@ form.onsubmit = (event) => {
   }
   apply(next).catch(report);
 };
+function loadOptions() {
+  curso.replaceChildren();
+  for (const item of items) curso.add(new Option(item.nome));
+  showCourse();
+}
+
+document.querySelector("#annual").onclick = async () => {
+  const annual = Array.from({ length: 14 }, (_, i) => ({
+    nome: "Disciplina " + (i + 1), total: i ? 91 : 97, dadas: 60,
+    faltas: i ? 13 : 15, boletim: i ? 10 : 12
+  }));
+  try {
+    await apply(annual, true);
+    loadOptions();
+  } catch (error) { report(error); }
+};
+
 document.querySelector("#reset").onclick = async () => {
   if (!confirm("Restaurar as três disciplinas de exemplo?")) return;
   try {
     await apply(exemplos(), true);
-    curso.selectedIndex = 0;
-    showCourse();
+    loadOptions();
   } catch (error) { report(error); }
 };
 
 async function init() {
   const stored = await chrome.storage.local.get([scenarioKey, DATA_KEY]);
   items = stored[scenarioKey] || exemplos();
-  for (const item of items) curso.add(new Option(item.nome));
-  showCourse();
+  loadOptions();
   if (!stored[DATA_KEY]) await apply(items, true);
   else document.querySelector("iframe").src = "popup.html";
   form.querySelector("[type=submit]").disabled = false;

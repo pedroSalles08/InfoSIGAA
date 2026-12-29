@@ -38,7 +38,7 @@ function disciplina(item, index) {
   return {
     courseId: "local-" + index, year: String(new Date().getFullYear()), name: nome,
     teachers: ["Docente de teste"],
-    summary: { faltas: String(boletim ?? faltas ?? ""), mediaAnual: average.value, situacao },
+    summary: { faltas: String(boletim ?? ""), mediaAnual: average.value, situacao },
     attendance: { faltas, aulasMinistradas: dadas, aulasTotal: total },
     performance: {
       semesters,

@@ -373,12 +373,10 @@
       ? `${preservedCourses.length} ${preservedCourses.length === 1 ? "exibe dado anterior" : "exibem dados anteriores"}`
       : `${failedCourses.length} ${failedCourses.length === 1 ? "não pôde ser atualizada" : "não puderam ser atualizadas"}`;
     const unit = total === 1 ? "disciplina" : "disciplinas";
-    const headline = partial && receipt.scope === "all" && courses.some(c => c.attendanceError || c.refreshError || c.yearUnknown)
+    const headline = partial && receipt.scope === "all"
       ? `Coleta parcial · Frequência em ${updatedCount} de ${total} · Confira as pendências abaixo.`
       : attendanceOnly
       ? `Frequência atualizada em ${updatedCount} de ${total} ${unit}.`
-      : partial && updatedCount === total
-      ? `Notas coletadas em ${total} ${unit}. Frequência indisponível em ${failedCourses.length}.`
       : partial
       ? `${updatedCount} ${updatedCount === 1 ? "disciplina atualizada" : "disciplinas atualizadas"}; ${partialTail}.`
       : total === 0
