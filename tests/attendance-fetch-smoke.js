@@ -82,6 +82,10 @@ async function run(responses, { scope = "attendance", html = first, context = { 
     assert.deepEqual(data.courses[0][field], old.courses[0][field]);
   }
   assert.equal(data.courses[0].attendance.faltas, 6);
+  const timeline = global.InfoSigaaAcademicModel.attendanceTimeline;
+  assert.deepEqual(timeline(data.courses).lessons.map(item => item.cumulative), [2, 6]);
+  assert.equal(timeline(data.courses).observations.length, 1);
+  assert.equal(timeline(data.courses).lessons[0].detectedAt, data.updatedAt);
   const bulletin = ui.getCollectionView(data, data.collectionReceipt);
   assert.deepEqual(bulletin.changes.map((entry) => entry.change.field), ["attendance:faltas"]);
   assert.doesNotMatch(JSON.stringify(data), /javax.faces|TEST_VIEW_STATE|formMenu|<html/);
@@ -113,6 +117,8 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   const noId = frequency.replace(enrollment, "");
   const checked = await run([room, noId, "<p>Matrícula: 0000000000</p>"]);
   assert.equal(checked.ok, true);
+  assert.equal(timeline(checked.courses).observations.length, 1);
+  assert.equal(timeline(checked.courses).lessons[0].detectedAt, data.updatedAt);
   assert.equal(calls.at(-1).target, url);
   const partial = await run([room, wrong, room.replaceAll("FÍSICA", "PROGRAMAÇÃO WEB II").replaceAll("99990001", "99990002"),
     frequency.replaceAll("FÍSICA", "PROGRAMAÇÃO WEB II").replaceAll("99990001", "99990002"), "<p>erro</p>"], { html: portal });
@@ -129,6 +135,7 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   const changed = await run([room, frequency.replace(enrollment, "00000000")]);
   assert.equal(changed.owner.enrollment, "00000000");
   assert.equal(changed.courses.length, 1);
+  assert.equal(timeline(changed.courses).observations.length, 0);
   assert.deepEqual(changed.courses[0].summary, {});
   assert.equal(changed.courses[0].performance, null);
   assert.equal(changed.gradesUpdatedAt, "");
@@ -186,5 +193,15 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   assert.equal(next.courses[0].frequencyChange, null);
   assert.deepEqual(next.courses[0].summary, {});
   assert.equal(next.gradesUpdatedAt, "");
+  assert.equal(timeline(next.courses).observations.length, 0);
+  assert.equal(next.annualHistory.length, 0);
+  const totalsOnly = frequency.replaceAll("2026", "2027").replace(/<table>[\s\S]*?<\/table>/, "");
+  const reduced = await run([room.replaceAll("2026", "2027"), totalsOnly.replace("6</p>", "4</p>")]);
+  assert.equal(timeline(reduced.courses).lessons.length, 0);
+  assert.equal(timeline(reduced.courses).observations[0].before, 6);
+  assert.equal(reduced.annualHistory[0].after, 4);
+  assert.equal(reduced.annualDelta, -2);
+  await storage.clearAcademicData();
+  assert.equal(await storage.loadData({ mode: "personal" }), null);
   console.log("attendance-fetch-smoke-ok");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

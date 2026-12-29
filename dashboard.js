@@ -554,6 +554,48 @@
     }
   }
 
+  function renderAttendanceHistory(courses, total, annual) {
+    const content = document.getElementById("history-content");
+    content.replaceChildren();
+    if (!courses.length) return;
+    const { lessons, observations, cumulative } = model.attendanceTimeline(courses);
+    const note = text => content.append(create("p", "", text));
+    if (annual && total.consumo != null && total.progress != null) {
+      note(`Aulas ministradas · ${formatNumber(total.progress)}% da carga anual. Faltas · ${formatNumber(total.consumo)}% do limite.`);
+    }
+    if (lessons.length) {
+      content.append(create("h3", "", "Por data da aula"));
+      note(`Acumulado de ${cumulative} faltas com data informada. O total da chamada pode incluir outras faltas.`);
+      const list = create("ol");
+      for (const entry of lessons) {
+        const detected = entry.detectedAt ? ` · Detecção em ${formatDateTime(entry.detectedAt)}` : "";
+        const row = create("li");
+        row.append(create("strong", "", `${entry.date} · ${uiModel.courseName(entry.course)}`),
+          create("span", "", `+${entry.faltas} · Acumulado ${entry.cumulative}${detected}`));
+        list.append(row);
+      }
+      content.append(list);
+    } else {
+      note("A chamada não informou datas de faltas.");
+    }
+    content.append(create("h3", "", "Mudanças por data de detecção"));
+    note("Diferenças entre consultas. Não são faltas adicionais nem indicam o dia da aula.");
+    const list = create("ol");
+    function addChange(change, name) {
+      const row = create("li");
+      const delta = change.after - change.before;
+      row.append(create("strong", "", `${formatDateTime(change.detectedAt)} · ${name}`),
+        create("span", "", `${change.before} → ${change.after} (${delta > 0 ? "+" : ""}${delta})`));
+      list.append(row);
+    }
+    if (annual) {
+      for (const item of currentData.annualHistory || []) addChange(item, "Total anual");
+    }
+    for (const item of observations) addChange(item, uiModel.courseName(item.course));
+    if (list.childElementCount) content.append(list);
+    else note("Ainda não há mudanças entre consultas comparáveis.");
+  }
+
   function renderAll() {
     const focus = uiModel.resolveSemesterFocus(uiPreferences, selectedYear(), currentData?.courses || []);
     elements["semester-focus"].value = String(focus);
@@ -574,6 +616,7 @@
     }
     attendanceUi.summary(elements["attendance-overview"], courses, mode, currentData, true);
     const total = model.getGlobalAttendance(courses);
+    renderAttendanceHistory(courses, total, mode === "annual");
     const input = document.getElementById("extra-absences");
     const output = document.getElementById("projection-result");
     document.getElementById("absence-projection").hidden = mode !== "annual" || !total.complete;

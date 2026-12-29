@@ -219,11 +219,34 @@
     const baseline = previous?.annualBaseline;
     const ids = JSON.stringify(data.courses.map(c => [c.year, c.courseId]).sort());
     const comparable = total.covered && baseline?.ids === ids;
+    const annualHistory = comparable ? [...(previous.annualHistory || [])] : [];
+    if (comparable && baseline.faltas !== total.faltas) {
+      annualHistory.push({ detectedAt: data.updatedAt, before: baseline.faltas, after: total.faltas });
+    }
     return {
       ...data,
+      annualHistory: total.covered ? annualHistory : previous?.annualHistory || [],
       annualDelta: comparable ? total.faltas - baseline.faltas : null,
       annualBaseline: total.covered ? { ids, faltas: total.faltas, at: data.updatedAt } : baseline
     };
+  }
+
+  function trackAttendance(course, previous, detectedAt) {
+    const history = [...(previous?.attendanceHistory || [])];
+    const change = course.frequencyChange;
+    if (change) {
+      history.push({ detectedAt, before: Number(change.previousValue), after: Number(change.currentValue) });
+    }
+    const attendance = course.attendance;
+    if (course.attendanceError || !attendance?.details?.length) return { ...course, attendanceHistory: history };
+
+    // As datas descrevem o total atual. Uma correção substitui a linha anterior.
+    const old = previous?.attendance?.details || [];
+    const details = attendance.details.map(entry => {
+      const match = old.find(item => item.date === entry.date && item.faltas === entry.faltas);
+      return { ...entry, detectedAt: match?.detectedAt || (match && previous.attendance.updatedAt) || detectedAt };
+    });
+    return { ...course, attendance: { ...attendance, details }, attendanceHistory: history };
   }
 
   function frequencyChange(course, previous, detectedAt) {
@@ -265,7 +288,7 @@
         delete next.error;
         next.gradesPending = true;
       }
-      return next;
+      return trackAttendance(next, old, updatedAt);
     });
     for (const course of previous.values()) {
       courses.push({ ...course, outsideCurrentList: true, frequencyChange: null,
@@ -304,7 +327,8 @@
         const previous = previousCourses.get(course.courseId);
         if (course.stale) return { ...course, frequencyChange: null, changes: [], changeStatus: "unchanged", recentChangeStatus: "unchanged" };
         const annotated = annotateCourseChanges(course, previous, detectedAt);
-        return { ...annotated, frequencyChange: frequencyChange(course, previous, detectedAt) };
+        return trackAttendance({ ...annotated, frequencyChange: frequencyChange(course, previous, detectedAt) },
+          previous, detectedAt);
       })
     }, previousData);
   }
@@ -374,6 +398,7 @@
       const previousCourse = previousCourses[matchIndex];
       const stableCurrentCourse = {
         ...currentCourse,
+        attendanceHistory: previousCourse.attendanceHistory,
         attendanceError: previousCourse.attendanceError,
         outsideCurrentList: previousCourse.outsideCurrentList,
         courseId: previousCourse.courseId || currentCourse.courseId,

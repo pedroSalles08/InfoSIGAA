@@ -216,6 +216,8 @@
     const complete = covered && metrics.every((item) => item?.percentualFaltas != null);
     return {
       faltas, aulasTotal, complete,
+      progress: complete && metrics.every(m => m.aulasMinistradas != null)
+        ? 100 * metrics.reduce((sum, m) => sum + m.aulasMinistradas, 0) / aulasTotal : null,
       courseCount: courses.length,
       reportedCount: known.length,
       totalCount: totals.length,
@@ -225,6 +227,33 @@
       gradesDifference: comparable ? faltas - metrics.reduce((sum, m) => sum + m.faltasRegistradas, 0) : null,
       ...absenceEstimate(faltas, complete ? aulasTotal : null, complete)
     };
+  }
+
+  function attendanceTimeline(courses) {
+    const lessons = [];
+    const observations = [];
+    for (const course of annualCourses(courses)) {
+      for (const item of course.attendanceHistory || []) observations.push({ ...item, course });
+      const details = course.attendance?.details || [];
+      if (details.reduce((sum, item) => sum + item.faltas, 0) > course.attendance?.faltas) continue;
+      const seen = new Set();
+      for (const item of details) {
+        const key = item.date.split("/").reverse().join("-");
+        const date = new Date(key);
+        if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== key ||
+            (course.year && !key.startsWith(course.year + "-")) || seen.has(key)) continue;
+        seen.add(key);
+        lessons.push({ ...item, key, course });
+      }
+    }
+    lessons.sort((a, b) => a.key.localeCompare(b.key));
+    observations.sort((a, b) => a.detectedAt.localeCompare(b.detectedAt));
+    let cumulative = 0;
+    for (const item of lessons) {
+      cumulative += item.faltas;
+      item.cumulative = cumulative;
+    }
+    return { lessons, observations, cumulative };
   }
 
   function calculateAnnual(firstSemester, secondSemester) {
@@ -248,6 +277,7 @@
     getCoursePerformance,
     getAttendanceMetrics,
     annualCourses,
+    attendanceTimeline,
     getGlobalAttendance,
     getSemester,
     getSemesterAssessments,

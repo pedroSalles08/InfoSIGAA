@@ -2,7 +2,8 @@
 
 function exemplos() {
   return [
-    { nome: "Física", p1: 8, t1: 7, p2: 6, t2: 9, total: 80, dadas: 64, faltas: 6 },
+    { nome: "Física", p1: 8, t1: 7, p2: 6, t2: 9, total: 80, dadas: 64, faltas: 6,
+      details: [{ date: "08/04/" + new Date().getFullYear(), faltas: 2 }] },
     { nome: "Matemática", p1: 4, t1: 6, p2: 5, t2: null, total: 120, dadas: 90, faltas: 30 },
     { nome: "Química", p1: null, t1: null, p2: null, t2: null, total: 60, dadas: 0, faltas: 0 }
   ];
@@ -39,7 +40,8 @@ function disciplina(item, index) {
     courseId: "local-" + index, year: String(new Date().getFullYear()), name: nome,
     teachers: ["Docente de teste"],
     summary: { faltas: String(boletim ?? ""), mediaAnual: average.value, situacao },
-    attendance: { faltas, aulasMinistradas: dadas, aulasTotal: total },
+    attendance: { faltas, aulasMinistradas: dadas, aulasTotal: total,
+      details: (item.details || []).filter(entry => entry.faltas <= faltas) },
     performance: {
       semesters,
       annual: {
