@@ -237,6 +237,10 @@
     return { ...data, collectionReceipt: receipt };
   }
 
+  function explicitlyEmpty(parser, html) {
+    return /nenhuma (?:turma|disciplina) (?:encontrada|matriculada|disponível)|não (?:há|possui) (?:turmas|disciplinas)/i.test(parser.stripTags(html));
+  }
+
   // Os campos JSF só vivem nesta navegação. O snapshot recebe exclusivamente courseFields.
   function prepareNavigation(parser, html, avaOnly = false) {
     const portal = avaOnly ? [] : parser.extractPortalCourses(html);
@@ -301,7 +305,7 @@
     const gradesHtml = await postJsf(menu, action, signal);
     verifyCourse(gradesHtml, fields, courses);
     const grades = parser.parseGradesPage(gradesHtml, fields);
-    if (!grades.hasGrades && (grades.tableFound || !/sem notas|nenhuma nota|notas ainda n[ãa]o/i.test(parser.stripTags(gradesHtml)))) {
+    if (!grades.hasGrades && !/nenhuma nota (?:foi )?lançada|notas ainda n[ãa]o (?:foram )?lançadas|sem notas lançadas/i.test(parser.stripTags(gradesHtml))) {
       throw new Error("Não foi possível identificar a tabela de notas da turma.");
     }
     if (!courseMatchesIdentity(fields, grades.course)) throw new Error("As notas pertencem a outra turma.");
@@ -360,7 +364,7 @@
 
       let indexHtml = hasActiveSigaaPage ? activePage.html : "";
       let initial = prepareNavigation(parser, indexHtml);
-      if (!initial.usable) {
+      if (!initial.usable && (activeGrades?.hasGrades || !explicitlyEmpty(parser, indexHtml))) {
         const authenticated = await fetchHtml(BASE_URL, { signal });
         if (!activeGrades?.hasGrades) {
           indexHtml = authenticated;
@@ -421,7 +425,7 @@
       if (initialCourses.length === 0 || initialCourses.length > MAX_COURSES) {
         const message = initialCourses.length > MAX_COURSES
           ? "A lista excede o limite da coleta. Abra as turmas do período atual no Portal do Discente."
-          : /nenhuma (?:turma|disciplina) (?:encontrada|matriculada|disponível)|não (?:há|possui) (?:turmas|disciplinas)/i.test(parser.stripTags(indexHtml))
+          : explicitlyEmpty(parser, indexHtml)
           ? "O SIGAA informou que não há turmas neste período."
           : "Não foi possível encontrar a lista de disciplinas. Abra o Portal do Discente e tente novamente.";
         return withCollectionReceipt(
@@ -441,6 +445,7 @@
       }
 
       let results = [];
+      const listedCourses = new Map();
       const enrollments = new Set();
       const remember = (id) => { if (id) enrollments.add(id); };
       const activeEnrollment = parser.extractEnrollment(indexHtml);
@@ -463,7 +468,13 @@
           const courseHtml = await submitForm(navigation.forms.get(course.formId), course.params, signal);
           const identity = verifyCourse(courseHtml, course, initialCourses);
           remember(parser.extractEnrollment(courseHtml));
-          const listed = parser.extractCourses(courseHtml).find(item => item.courseId === course.courseId);
+          for (const item of parser.extractCourses(courseHtml)) {
+            if (item.year) listedCourses.set(item.courseId, item);
+          }
+          const listed = listedCourses.get(course.courseId);
+          if (listed?.year && course.year && listed.year !== course.year) {
+            throw new Error("Ano da turma divergente na Turma Virtual.");
+          }
           fields = courseFields(course, { ...identity, year: identity.year || listed?.year });
           let latestHtml = courseHtml;
           let attendance = parser.extractAttendance(courseHtml);
@@ -514,6 +525,14 @@
       }
 
       throwIfAborted(signal);
+      // A lista do Portal pode ser semestral. Uma turma adicional no AVA
+      // precisa aparecer na cobertura mesmo antes da primeira leitura válida.
+      for (const item of listedCourses.values()) {
+        const result = results.find(c => c.courseId === item.courseId);
+        if (result) result.year ||= item.year;
+        else results.push({ ...courseFields(item), outsideCurrentList: true,
+          error: "Turma listada no AVA, ausente na lista inicial. Atualize pela Turma Virtual." });
+      }
       results = annualCourses(results);
       const year = results.find(c => c.year)?.year;
       if (results.some((item) => !item.error) && (!enrollments.size || needsFinalCheck)) {

@@ -274,7 +274,8 @@
       const next = { ...base, enrollment: result.enrollment, year: result.year,
         yearUnknown: !result.year, attendance: failed ? old?.attendance || result.attendance : result.attendance,
         frequencyChange: failed ? null : frequencyChange(result, old, updatedAt) };
-      delete next.outsideCurrentList;
+      if (result.outsideCurrentList) next.outsideCurrentList = true;
+      else delete next.outsideCurrentList;
       delete next.partialList;
       if (failed) next.attendanceError = failed;
       else delete next.attendanceError;
@@ -284,7 +285,7 @@
         next.changes = [];
         next.changeStatus = next.recentChangeStatus = "unchanged";
       }
-      if (quick && old?.error && !failed) {
+      if ((quick || gradesFailed) && old?.error && !failed) {
         delete next.error;
         next.gradesPending = true;
       }

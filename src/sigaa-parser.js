@@ -1255,9 +1255,12 @@
     }
 
     const rows = parseRows(tableHtml);
-    const dataRow = rows.find(rowLooksLikeStudent);
+    const students = rows.filter(rowLooksLikeStudent);
+    const dataRow = students[0];
+    const headers = normalizeKey(rows.slice(0, rows.indexOf(dataRow)).flat().join(" "));
+    const recognized = /matricula/.test(headers) && /semestre|unidade|media anual|avaliacao|exame/.test(headers);
 
-    if (!dataRow) {
+    if (students.length !== 1 || !recognized) {
       return {
         tableFound: true,
         hasGrades: false,

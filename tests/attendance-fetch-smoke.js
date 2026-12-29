@@ -1,7 +1,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const read = (file) => fs.readFileSync("fixtures/" + file + ".html", "utf8");
-const room = read("turma-virtual-fisica");
+const allRooms = read("turma-virtual-fisica");
+const room = allRooms.replace(/^.*class="linkTurma".*TEST_TURMA_[23].*$/gm, "");
 const frequency = read("frequencia");
 const grades = read("ver-notas-fisica");
 const portal = read("portal-discente");
@@ -150,14 +151,14 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   }
 
   // Mesmo formulário do AVA com novos ViewStates e comandos a cada navegação.
-  const nextRoom = room.replaceAll("TEST_VIEW_STATE", "TEST_VIEW_STATE_2")
+  const nextRoom = allRooms.replaceAll("TEST_VIEW_STATE", "TEST_VIEW_STATE_2")
     .replaceAll("entrar2", "novaAcao");
-  const secondRoom = room.replace(">FÍSICA<", ">PROGRAMAÇÃO WEB II<")
+  const secondRoom = allRooms.replace(">FÍSICA<", ">PROGRAMAÇÃO WEB II<")
     .replace(">99990001<", ">99990002<").replaceAll("TEST_VIEW_STATE", "TEST_VIEW_STATE_3");
-  const thirdRoom = room.replace(">FÍSICA<", ">LÍNGUA PORTUGUESA E LITERATURA<").replace(">99990001<", ">99990003<");
+  const thirdRoom = allRooms.replace(">FÍSICA<", ">LÍNGUA PORTUGUESA E LITERATURA<").replace(">99990001<", ">99990003<");
   const secondFrequency = frequency.replace("FÍSICA", "PROGRAMAÇÃO WEB II").replace("99990001", "99990002");
   const thirdFrequency = frequency.replace("FÍSICA", "LÍNGUA PORTUGUESA E LITERATURA").replace("99990001", "99990003");
-  const ava = await run([nextRoom, frequency, secondRoom, secondFrequency, thirdRoom, thirdFrequency], { html: room });
+  const ava = await run([nextRoom, frequency, secondRoom, secondFrequency, thirdRoom, thirdFrequency], { html: allRooms });
   assert.equal(ava.collectionReceipt.outcome, "complete");
   assert.equal(calls.length, 6);
   assert.equal(calls[2].body.get("javax.faces.ViewState"), "TEST_VIEW_STATE_2");
@@ -201,7 +202,45 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   assert.equal(timeline(reduced.courses).observations[0].before, 6);
   assert.equal(reduced.annualHistory[0].after, 4);
   assert.equal(reduced.annualDelta, -2);
+  const noCourses = await run([], { html: "<p>Nenhuma turma encontrada</p>" });
+  assert.match(noCourses.message, /não há turmas/);
+  const noCalls = await run([room, frequency.replace("Total de faltas:", "Sem lançamentos")]);
+  assert.match(noCalls.message, /Ainda não há lançamentos/);
+  const unexpected = await run(["<p>Outro formato</p>"], { html: "<p>Portal</p>" });
+  assert.match(unexpected.message, /encontrar a lista/);
   await storage.clearAcademicData();
   assert.equal(await storage.loadData({ mode: "personal" }), null);
+  const divergent = await run([allRooms, frequency]);
+  assert.equal(divergent.collectionReceipt.outcome, "partial");
+  assert.equal(divergent.courses.length, 3);
+  assert.equal(ui.getOverview(divergent.courses).attendance.pendingCount, 2);
+  assert.equal(ui.getOverview(divergent.courses).attendance.margemFaltas, null);
+  // Coleta completa com 14 formulários do Portal e totais independentes.
+  await storage.clearAcademicData();
+  const form = first.match(/<form id="form_acessarTurmaVirtual[\s\S]*?<\/form>/)[0];
+  const synthetic = Array.from({ length: 14 }, (_, i) => {
+    const customize = html => html.replaceAll("FÍSICA", "TURMA " + i)
+      .replaceAll("99990001", String(99000000 + i)).replaceAll("TEST_TURMA_1", "SYN_" + i);
+    return {
+      form: customize(form).replaceAll("form_acessarTurmaVirtual", "form_acessarTurmaVirtual" + i),
+      room: customize(room).replace("61 / 120", i ? "61 / 91" : "61 / 97"),
+      call: customize(frequency).replace("6</p>", i ? "13</p>" : "15</p>"),
+      grades: customize(grades).replace("<td>4</td>", i ? "<td>10</td>" : "<td>12</td>")
+    };
+  });
+  const html = synthetic.map(c => c.form).join("") + synthetic[0].form;
+  const annual = await run(synthetic.flatMap(c => [c.room, c.call, c.grades]), { html, scope: "all" });
+  assert.equal(annual.collectionReceipt.outcome, "complete");
+  const totals = ui.getOverview(annual.courses).attendance;
+  assert.equal(totals.faltas, 184);
+  assert.equal(totals.margemFaltas, 136);
+  assert.equal(totals.gradesDifference, 42);
+  const incomplete = await run(synthetic.flatMap((c, i) => [c.room, i < 2 ? "<p>Erro</p>" : c.call]), { html });
+  assert.equal(incomplete.collectionReceipt.updatedCourseIds.length, 12);
+  assert.equal(incomplete.collectionReceipt.preservedCourseIds.length, 2);
+  assert.equal(ui.getOverview(incomplete.courses).attendance.margemFaltas, null);
+  const correction = await run(synthetic.flatMap(c => [c.room, c.call.replace("15</p>", "13</p>")]), { html });
+  assert.equal(correction.annualDelta, -2);
+  assert.equal(correction.annualHistory.length, 1);
   console.log("attendance-fetch-smoke-ok");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

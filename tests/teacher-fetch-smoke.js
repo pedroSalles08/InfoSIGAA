@@ -66,7 +66,8 @@ async function run() {
   });
 
   assert.strictEqual(result.ok, true);
-  assert.strictEqual(result.courses.length, 1);
+  assert.strictEqual(result.courses.length, 3);
+  assert.equal(result.collectionReceipt.outcome, "partial");
   assert.strictEqual(result.courses[0].teachers, undefined);
   assert.strictEqual(savedData.courses[0].teachers, undefined);
   assert.strictEqual(requests.length, 3, "A coleta deve abrir turma, frequência e notas, sem atestado ou GET redundante.");
