@@ -467,7 +467,7 @@
 
   function findAttendanceRatio(text) {
     const normalized = normalizeComparableText(text);
-    const explicit = normalized.match(/aulas\s*\(\s*ministradas\s*\/\s*total\s*\)\s*:?\s*(\d{1,4})\s*\/\s*(\d{1,4})/i);
+    const explicit = normalized.match(/aulas\s*\(\s*ministradas\s*\/\s*total\s*\)\s*:?\s*(\d{1,4})\s*\/\s*(\d{1,4})(?!\d|\s*h\b|\s*horas?\b)/i);
 
     if (explicit) {
       return {
@@ -476,19 +476,8 @@
       };
     }
 
-    const markerIndex = normalized.indexOf("carga horaria ministrada");
-    if (markerIndex < 0) return null;
-    const source = normalized.slice(Math.max(0, markerIndex - 300), markerIndex + 80);
-    const generic = source.match(/(?:^|[^\d/])(\d{1,4})\s+\/\s+(\d{1,4})(?!\d|\/)/);
-
-    if (!generic) {
-      return null;
-    }
-
-    return {
-      aulasMinistradas: Number(generic[1]),
-      aulasTotal: Number(generic[2])
-    };
+    // Uma razão sem unidade perto de "carga horária" pode estar em horas.
+    return null;
   }
 
   function findAttendancePercent(html, text) {

@@ -75,12 +75,11 @@
     return Boolean(course.code && course.code === identity.code);
   }
 
-  function mergeActiveAttendance(course, attendance, activeAttendance, activeCourse) {
-    if (attendance || !activeAttendance || !courseMatchesIdentity(course, activeCourse)) {
-      return attendance || null;
-    }
+  const { annualCourses } = globalThis.InfoSigaaAcademicModel;
 
-    return activeAttendance;
+  function sameYear(data, year) {
+    const courses = data?.courses?.filter(course => year && course.year === year);
+    return courses?.length ? { ...data, courses } : null;
   }
 
   async function fetchHtml(url, options) {
@@ -302,7 +301,7 @@
     const gradesHtml = await postJsf(menu, action, signal);
     verifyCourse(gradesHtml, fields, courses);
     const grades = parser.parseGradesPage(gradesHtml, fields);
-    if (!grades.tableFound && !/sem notas|nenhuma nota|notas ainda n[ãa]o/i.test(parser.stripTags(gradesHtml))) {
+    if (!grades.hasGrades && (grades.tableFound || !/sem notas|nenhuma nota|notas ainda n[ãa]o/i.test(parser.stripTags(gradesHtml)))) {
       throw new Error("Não foi possível identificar a tabela de notas da turma.");
     }
     if (!courseMatchesIdentity(fields, grades.course)) throw new Error("As notas pertencem a outra turma.");
@@ -358,7 +357,7 @@
         ? parser.parseGradesPage(activePage.html, parser.extractCurrentCourse(activePage.html) || { rawTitle: activePage.title })
         : null;
       const activeAttendance = activeHtml ? parser.extractAttendance(activeHtml) : null;
-      const activeCourse = activeHtml ? parser.extractCurrentCourse(activeHtml) : null;
+
       let indexHtml = hasActiveSigaaPage ? activePage.html : "";
       let initial = prepareNavigation(parser, indexHtml);
       if (!initial.usable) {
@@ -381,7 +380,11 @@
           attendance: activeAttendance,
           updatedAt
         };
-        const matchingPrevious = privacyStorage.getMatchingPrevious(previousData, { courses: [currentCourse] });
+        const ownerData = privacyStorage.getMatchingPrevious(previousData, { courses: [currentCourse] });
+        if (ownerData?.courses?.some(c => c.year && (!currentCourse.year || c.year > currentCourse.year))) {
+          throw new Error("Abra uma turma do ano atual.");
+        }
+        const matchingPrevious = sameYear(ownerData, currentCourse.year);
         const data = globalThis.SigaaSnapshot.mergeActiveCourse(
           matchingPrevious,
           currentCourse,
@@ -407,7 +410,7 @@
         }));
       }
 
-      const initialCourses = initial.courses;
+      const initialCourses = annualCourses(initial.courses);
       onProgress({
         phase: "collecting_courses",
         completedCourses: 0,
@@ -418,6 +421,8 @@
       if (initialCourses.length === 0 || initialCourses.length > MAX_COURSES) {
         const message = initialCourses.length > MAX_COURSES
           ? "A lista excede o limite da coleta. Abra as turmas do período atual no Portal do Discente."
+          : /nenhuma (?:turma|disciplina) (?:encontrada|matriculada|disponível)|não (?:há|possui) (?:turmas|disciplinas)/i.test(parser.stripTags(indexHtml))
+          ? "O SIGAA informou que não há turmas neste período."
           : "Não foi possível encontrar a lista de disciplinas. Abra o Portal do Discente e tente novamente.";
         return withCollectionReceipt(
           buildRefreshFailure(
@@ -435,7 +440,7 @@
         );
       }
 
-      const results = [];
+      let results = [];
       const enrollments = new Set();
       const remember = (id) => { if (id) enrollments.add(id); };
       const activeEnrollment = parser.extractEnrollment(indexHtml);
@@ -451,20 +456,25 @@
           totalCourses: initialCourses.length,
           currentCourseName: initialCourse.name || initialCourse.rawTitle || "Disciplina"
         });
+        let fields = courseFields(initialCourse);
         try {
           const course = navigation.courses.find((item) => item.courseId === initialCourse.courseId);
           if (!course) throw new Error("Turma ausente na lista atual do SIGAA.");
           const courseHtml = await submitForm(navigation.forms.get(course.formId), course.params, signal);
           const identity = verifyCourse(courseHtml, course, initialCourses);
           remember(parser.extractEnrollment(courseHtml));
-          const fields = courseFields(course, identity);
+          const listed = parser.extractCourses(courseHtml).find(item => item.courseId === course.courseId);
+          fields = courseFields(course, { ...identity, year: identity.year || listed?.year });
           let latestHtml = courseHtml;
-          let attendance = mergeActiveAttendance(course, parser.extractAttendance(courseHtml), activeAttendance, activeCourse);
+          let attendance = parser.extractAttendance(courseHtml);
           let attendanceError = "";
           try {
             const { page, frequency } = await readFrequency(courseHtml, fields, initialCourses, signal, remember);
             latestHtml = page;
-            if (frequency.faltas == null) throw new Error("Frequência sem total de faltas reconhecível.");
+            if (frequency.faltas == null) {
+              throw new Error(/nenhuma (?:aula|frequência)|sem lançamentos|aulas ainda não/i.test(parser.stripTags(page))
+                ? "Ainda não há lançamentos de frequência." : "Frequência sem total de faltas reconhecível.");
+            }
             attendance = { ...attendance, ...frequency, updatedAt: new Date().toISOString() };
           } catch (error) {
             if (quick || isSessionExpiredError(error) || isAbortError(error)) throw error;
@@ -481,10 +491,15 @@
             }
             results.push({ ...fields, attendance });
           } else {
-            const { gradesHtml, result } = await readGrades(courseHtml, latestHtml, fields, initialCourses, signal);
-            remember(result.enrollment);
-            if (gradesHtml.includes("linkTurma")) latestHtml = gradesHtml;
-            results.push({ ...result, attendance, ...(attendanceError ? { attendanceError } : {}) });
+            try {
+              const { gradesHtml, result } = await readGrades(courseHtml, latestHtml, fields, initialCourses, signal);
+              remember(result.enrollment);
+              if (gradesHtml.includes("linkTurma")) latestHtml = gradesHtml;
+              results.push({ ...result, attendance, ...(attendanceError ? { attendanceError } : {}) });
+            } catch (error) {
+              if (attendanceError || isSessionExpiredError(error) || isAbortError(error)) throw error;
+              results.push({ ...fields, attendance, gradesError: error.message });
+            }
           }
           // O Portal tem um formulário por turma. No AVA o formTurma muda com a navegação.
           if (!initial.isPortal && results.length < initialCourses.length) {
@@ -494,11 +509,13 @@
           }
         } catch (error) {
           if (isSessionExpiredError(error) || isAbortError(error)) throw error;
-          results.push({ ...courseFields(initialCourse), periods: [], summary: {}, error: error.message });
+          results.push({ ...fields, periods: [], summary: {}, error: error.message });
         }
       }
 
       throwIfAborted(signal);
+      results = annualCourses(results);
+      const year = results.find(c => c.year)?.year;
       if (results.some((item) => !item.error) && (!enrollments.size || needsFinalCheck)) {
         // Uma aba aberta pode ser de outra sessão. Nunca deduzir a matrícula a partir do cache.
         const portal = await fetchHtml(PORTAL_URL, { signal });
@@ -512,7 +529,7 @@
         const message = !failed
           ? "Não foi possível confirmar uma única matrícula. Reabra o Portal do Discente e tente novamente."
           : quick
-            ? "Não foi possível ler Frequência. Tente Atualizar tudo para consultar Ver Notas."
+            ? results[0]?.error || "Não foi possível ler Frequência."
             : "Não foi possível atualizar nenhuma disciplina. Os dados anteriores foram preservados.";
         return withCollectionReceipt(
           buildRefreshFailure(previousData, startedAt, "refresh_failed", message),
@@ -525,22 +542,20 @@
 
       const [enrollment] = enrollments;
       for (const course of results) course.enrollment = enrollment;
-      const matchingPrevious = privacyStorage.getMatchingPrevious(previousData, { courses: results });
+      const ownerData = privacyStorage.getMatchingPrevious(previousData, { courses: results });
+      if (ownerData?.courses?.some(c => c.year && (!year || c.year > year)) ||
+          results.some(c => !c.year && !c.error && ownerData?.courses?.some(old => old.courseId === c.courseId))) {
+        throw new Error("Ano letivo não confirmado. Abra as turmas do ano atual.");
+      }
+      const matchingPrevious = sameYear(ownerData, year);
       const previousCourses = matchingPrevious?.courses || [];
+      for (const result of results) {
+        if (!result.year && result.error && previousCourses.some(c => c.courseId === result.courseId)) {
+          result.year = year;
+        }
+      }
       const updatedAt = new Date().toISOString();
-      const courses = quick ? null : results.map((course) => {
-        if (!course.error) return course;
-        const previous = previousCourses.find((item) => item.courseId === course.courseId);
-        return previous ? { ...previous, stale: true, refreshError: course.error } : course;
-      });
-      const data = quick
-        ? globalThis.SigaaSnapshot.mergeAttendance(matchingPrevious, results, updatedAt)
-        : globalThis.SigaaSnapshot.annotateChanges({
-            ok: true, status: "ok", schemaVersion: 4, needsAcademicModelRefresh: false,
-            updatedAt, courses, preferences: matchingPrevious?.preferences || {},
-            errors: courses.filter((course) => course.error || course.refreshError || course.attendanceError).length,
-            noGrades: courses.filter((course) => course.noGrades).length
-          }, matchingPrevious);
+      const data = globalThis.SigaaSnapshot.mergeCollection(matchingPrevious, results, updatedAt, quick);
 
       onProgress({
         phase: "saving", completedCourses: initialCourses.length,
@@ -548,15 +563,15 @@
       });
       throwIfAborted(signal);
       const savedData = await persistSuccessfulData(data, privacyContext, previousData);
-      const failedCourses = savedData.courses.filter((course) => course.attendanceError || (!quick && (course.error || course.refreshError)))
-        .map((course) => ({ courseId: courseId(course), message: course.attendanceError || course.error || course.refreshError }));
-      const updatedCourseIds = results.filter((course) => !course.error).map(courseId);
-      const previousIds = new Set(previousCourses.map(courseId));
+      const failedCourses = savedData.courses.filter((course) => course.yearUnknown || course.attendanceError || (!quick && (course.error || course.refreshError)))
+        .map((course) => ({ courseId: courseId(course), message: course.attendanceError || course.error || course.refreshError || "Ano não confirmado." }));
+      const updatedCourseIds = savedData.courses.filter(c => !c.attendanceError && c.attendance?.faltas != null).map(courseId);
+      const previousIds = new Set(previousCourses.filter(c => c.attendance?.faltas != null).map(courseId));
       return withCollectionReceipt(savedData, collectionReceipt({
         attemptedAt: startedAt, outcome: failedCourses.length ? "partial" : "complete", scope,
         snapshotAt: updatedAt, comparisonBaseAt: matchingPrevious?.updatedAt || "",
         updatedCourseIds,
-        preservedCourseIds: previousCourses.map(courseId).filter((id) => !updatedCourseIds.includes(id)),
+        preservedCourseIds: savedData.courses.filter(c => c.attendanceError && c.attendance?.faltas != null).map(courseId),
         comparableCourseIds: updatedCourseIds.filter((id) => previousIds.has(id)),
         failedCourses
       }));

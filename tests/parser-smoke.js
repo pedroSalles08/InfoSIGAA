@@ -275,11 +275,8 @@ const syntheticGenericAttendanceHtml = `
   </html>
 `;
 const syntheticGenericAttendance = parser.extractAttendance(syntheticGenericAttendanceHtml);
-assert.deepStrictEqual(syntheticGenericAttendance, {
-  aulasMinistradas: 32,
-  aulasTotal: 80,
-  percentualCargaMinistrada: 40
-});
+assert.strictEqual(syntheticGenericAttendance, null);
+assert.strictEqual(parser.extractAttendance("Aulas (Ministradas/Total): 32 / 80 horas"), null);
 
 assert.strictEqual(parser.extractAttendance("<html><body>Sem informacao de aulas.</body></html>"), null);
 

@@ -42,7 +42,10 @@ const courses = [
 ];
 assert.equal(model.getAttendanceMetrics(courses[0]).faltas, 0);
 assert.equal(model.getAttendanceMetrics(courses[0]).faltasRegistradas, 8);
-assert.equal(model.getAttendanceMetrics(courses[1]).source, "grades");
+assert.equal(model.getAttendanceMetrics(courses[1]).faltas, null);
+assert.equal(model.getGlobalAttendance(courses).faltas, 12);
+assert.equal(model.getGlobalAttendance(courses).margemFaltas, null);
+courses[1].attendance.faltas = 10;
 assert.equal(model.getAttendanceMetrics(courses[2]).percentualFaltas, 10);
 const total = model.getGlobalAttendance(courses);
 assert.deepEqual(ui.getOverview(courses).attendance, total);
@@ -51,7 +54,7 @@ assert.equal(total.faltas, 22);
 assert.equal(total.limiteFaltas, 50);
 assert.equal(total.margemFaltas, 28);
 assert.equal(total.percentualFaltas, 11);
-assert.equal(total.frequencyCount, 2);
+assert.equal(total.frequencyCount, 3);
 assert.equal(model.getGlobalAttendance([]).faltas, null);
 for (const missing of [{}, { summary: { faltas: "2" } }, { attendance: { aulasTotal: 30, faltas: "--" } }]) {
   const partial = model.getGlobalAttendance([...courses, missing]);
@@ -65,4 +68,31 @@ assert.deepEqual(ids({ order: "absences" }), ["C", "B", "A", "D"]);
 assert.deepEqual(ids({ filter: "limit" }), ["B"]);
 assert.deepEqual(ids({ filter: "incomplete" }), ["D"]);
 assert.deepEqual(ids({ filter: "with-absences" }), ["B", "C"]);
+const annual = Array.from({ length: 14 }, (_, i) => ({
+  courseId: String(i), year: "2026",
+  attendance: { faltas: i ? 13 : 15, aulasTotal: i ? 91 : 97 },
+  summary: { faltas: i ? 10 : 12 }
+}));
+const result = model.getGlobalAttendance([{ ...annual[0], year: "2025" }, ...annual, annual[0]]);
+assert.equal(result.courseCount, 14);
+assert.equal(result.faltas, 184);
+assert.equal(result.aulasTotal, 1280);
+assert.equal(result.limiteFaltas, 320);
+assert.equal(result.margemFaltas, 136);
+assert.equal(result.consumo, 57.5);
+assert.equal(result.gradesDifference, 42);
+annual[0].attendanceError = "Falha";
+annual[1].attendance = null;
+const partial = model.getGlobalAttendance(annual);
+assert.equal(partial.frequencyCount, 12);
+assert.equal(partial.pendingCount, 1);
+assert.equal(partial.preservedCount, 1);
+assert.equal(partial.gradesDifference, null);
+assert.equal(partial.margemFaltas, null);
+for (const faltas of [300, 301]) {
+  const attendance = { faltas, aulasTotal: 1200 };
+  assert.equal(model.getGlobalAttendance([{ attendance }]).margemFaltas, 300 - faltas);
+  attendance.unit = "horas";
+  assert.equal(model.getGlobalAttendance([{ attendance }]).limiteFaltas, null);
+}
 console.log("attendance-smoke-ok");

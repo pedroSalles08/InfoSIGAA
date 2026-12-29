@@ -12,7 +12,7 @@ const enrollment = "0000000000";
 const old = {
   ok: true, schemaVersion: 4, updatedAt: timestamp, owner: { enrollment },
   courses: [{
-    courseId: "TEST_TURMA_1", enrollment, name: "FÍSICA", updatedAt: timestamp,
+    courseId: "TEST_TURMA_1", year: "2026", enrollment, name: "FÍSICA", updatedAt: timestamp,
     performance: { semesters: [{ number: 1, assessments: [{ value: "8,3", changed: true }] }] },
     periods: [{ name: "1º Semestre", grades: [{ label: "AV", value: "8,3" }] }],
     summary: { faltas: "4", mediaAnual: "7,5" }, attendance: { faltas: 5, aulasTotal: 120 },
@@ -112,7 +112,7 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   const partial = await run([room, wrong, room.replaceAll("FÍSICA", "PROGRAMAÇÃO WEB II").replaceAll("99990001", "99990002"),
     frequency.replaceAll("FÍSICA", "PROGRAMAÇÃO WEB II").replaceAll("99990001", "99990002"), "<p>erro</p>"], { html: portal });
   assert.equal(partial.collectionReceipt.outcome, "partial");
-  assert.equal(partial.courses[0].stale, true);
+  assert.equal(partial.courses[0].attendanceError.length > 0, true);
   assert.equal(partial.courses[0].attendance.faltas, 6);
   assert.deepEqual(partial.courses[0].performance, old.courses[0].performance);
   assert.equal(partial.courses[1].gradesPending, true);
@@ -156,13 +156,30 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   const full = await run([room, frequency, grades], { scope: "all" });
   assert.equal(full.courses[0].summary.faltas, "4");
   assert.equal(full.courses[0].attendance.faltas, 6);
-  assert.equal(full.collectionReceipt.outcome, "complete");
+  assert.equal(full.collectionReceipt.outcome, "partial");
+  assert.equal(full.courses.length, 3);
+  assert.equal(full.courses[1].outsideCurrentList, true);
+  assert.equal(ui.getOverview(full.courses).attendance.margemFaltas, null);
   assert.equal(gradeParses, 1);
   const fallback = await run([room, frequency.replace("6</p>", "--</p>"), grades], { scope: "all" });
   assert.equal(fallback.collectionReceipt.outcome, "partial");
-  assert.equal(ui.getCourseView(fallback.courses[0]).attendance.source, "grades");
+  assert.equal(ui.getCourseView(fallback.courses[0]).attendance.source, "frequency");
+  assert.equal(fallback.courses[0].attendance.faltas, 6);
+  assert.equal(fallback.courses[0].attendance.updatedAt, full.courses[0].attendance.updatedAt);
+  assert.deepEqual(fallback.collectionReceipt.updatedCourseIds, []);
   assert.equal(fallback.courses[0].summary.faltas, "4");
   const rejected = await run([room, frequency, grades.replace("99990001", "99990002")], { scope: "all" });
-  assert.equal(rejected.ok, false);
+  assert.equal(rejected.collectionReceipt.outcome, "partial");
+  assert.equal(rejected.courses[0].updatedAt, fallback.courses[0].updatedAt);
+  const unknown = await run([room, frequency.replace("6</p>", "0</p>"),
+    grades.replace(/<table>[\s\S]*?<\/table>/, "<table><th>Alunos Matriculados</th></table>")], { scope: "all" });
+  assert.equal(unknown.courses[0].attendance.faltas, 0);
+  assert.equal(unknown.courses[0].frequencyChange.previousValue, "6");
+  assert.equal(unknown.courses[0].updatedAt, fallback.courses[0].updatedAt);
+  const next = await run([room.replaceAll("2026", "2027"), frequency.replaceAll("2026", "2027")]);
+  assert.equal(next.courses.length, 1);
+  assert.equal(next.courses[0].frequencyChange, null);
+  assert.deepEqual(next.courses[0].summary, {});
+  assert.equal(next.gradesUpdatedAt, "");
   console.log("attendance-fetch-smoke-ok");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

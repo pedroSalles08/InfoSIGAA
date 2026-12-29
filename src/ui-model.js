@@ -23,7 +23,7 @@
   }
 
   function selectedYear(data) {
-    return normalizeText((data?.courses || []).map((course) => course?.year).find(Boolean)) ||
+    return normalizeText(academicModel.annualCourses(data?.courses).map((course) => course?.year).find(Boolean)) ||
       String(new Date().getFullYear());
   }
 
@@ -136,7 +136,7 @@
   function resolveSemesterFocus(preferences, year, courses = []) {
     const preferred = semesterFocus(preferences, year);
     if (preferred) return preferred;
-    const hasSecondSemesterData = (courses || []).some((course) => {
+    const hasSecondSemesterData = academicModel.annualCourses(courses).some((course) => {
       const performance = academicModel.getCoursePerformance(course);
       const second = (performance.semesters || []).find((item) => Number(item.number) === 2);
       return hasAvailableValue(second?.result) || (second?.assessments || []).some(hasAvailableValue) ||
@@ -221,7 +221,7 @@
     if (filter === "limit") return view.attendance?.margemFaltas != null && view.attendance.margemFaltas <= 0;
     if (filter === "incomplete") return view.attendance?.percentualFaltas == null || Boolean(view.course.attendanceError);
     if (filter === "with-grades") return view.hasGrades;
-    if (filter === "no-grades") return view.state === "no_grades";
+    if (filter === "no-grades") return view.state === "no_grades" || (view.state === "ok" && !view.hasGrades && !view.course.gradesPending);
     if (filter === "changed") return view.hasRecentChange;
     if (filter === "errors") return Boolean(view.course.attendanceError) || view.state === "error" || view.state === "stale";
     return true;
@@ -373,7 +373,9 @@
       ? `${preservedCourses.length} ${preservedCourses.length === 1 ? "exibe dado anterior" : "exibem dados anteriores"}`
       : `${failedCourses.length} ${failedCourses.length === 1 ? "não pôde ser atualizada" : "não puderam ser atualizadas"}`;
     const unit = total === 1 ? "disciplina" : "disciplinas";
-    const headline = attendanceOnly
+    const headline = partial && receipt.scope === "all" && courses.some(c => c.attendanceError || c.refreshError || c.yearUnknown)
+      ? `Coleta parcial · Frequência em ${updatedCount} de ${total} · Confira as pendências abaixo.`
+      : attendanceOnly
       ? `Frequência atualizada em ${updatedCount} de ${total} ${unit}.`
       : partial && updatedCount === total
       ? `Notas coletadas em ${total} ${unit}. Frequência indisponível em ${failedCourses.length}.`

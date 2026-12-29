@@ -23,8 +23,7 @@ assert.ok(Math.abs(model.calculateRequiredSecondSemester(8, 7) - (19 / 3)) < 1e-
 assert.strictEqual(model.calculateAnnual(null, 7), null);
 assert.strictEqual(model.calculateRequiredSecondSemester(undefined, 7), null);
 const attendance = model.getAttendanceMetrics({
-  attendance: { aulasMinistradas: 61, aulasTotal: 120 },
-  summary: { faltas: "12" }
+  attendance: { aulasMinistradas: 61, aulasTotal: 120, faltas: 12 }
 });
 assert.ok(Math.abs(attendance.presencaAtual - ((49 / 61) * 100)) < 1e-12);
 assert.strictEqual(attendance.presencaFinalMaxima, 90);
@@ -33,23 +32,20 @@ assert.strictEqual(attendance.margemFaltas, 18);
 assert.strictEqual(attendance.status, "ok");
 
 const temporarilyBelow = model.getAttendanceMetrics({
-  attendance: { aulasMinistradas: 10, aulasTotal: 100 },
-  summary: { faltas: "3" }
+  attendance: { aulasMinistradas: 10, aulasTotal: 100, faltas: 3 }
 });
 assert.strictEqual(temporarilyBelow.presencaAtual, 70);
 assert.strictEqual(temporarilyBelow.status, "ok", "Ficar abaixo de 75% durante o período não deve gerar alerta por si só.");
 assert.strictEqual(temporarilyBelow.margemFaltas, 22);
 
 const noMargin = model.getAttendanceMetrics({
-  attendance: { aulasMinistradas: 40, aulasTotal: 80 },
-  summary: { faltas: "20" }
+  attendance: { aulasMinistradas: 40, aulasTotal: 80, faltas: 20 }
 });
 assert.strictEqual(noMargin.status, "warning");
 assert.strictEqual(noMargin.margemFaltas, 0);
 
 const exceeded = model.getAttendanceMetrics({
-  attendance: { aulasMinistradas: 40, aulasTotal: 80 },
-  summary: { faltas: "21" }
+  attendance: { aulasMinistradas: 40, aulasTotal: 80, faltas: 21 }
 });
 assert.strictEqual(exceeded.status, "critical");
 assert.strictEqual(exceeded.margemFaltas, -1);
@@ -64,8 +60,7 @@ assert.strictEqual(missingAbsences.margemFaltas, null);
 assert.strictEqual(missingAbsences.status, "unknown");
 
 const inconsistentAttendance = model.getAttendanceMetrics({
-  attendance: { aulasMinistradas: 10, aulasTotal: 80 },
-  summary: { faltas: "12" }
+  attendance: { aulasMinistradas: 10, aulasTotal: 80, faltas: 12 }
 });
 assert.strictEqual(inconsistentAttendance.presencaAtual, null);
 assert.strictEqual(inconsistentAttendance.presencaFinalMaxima, null);

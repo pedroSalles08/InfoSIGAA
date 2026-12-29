@@ -20,7 +20,7 @@ assert.ok(course.changes.some((c) => c.label === "Prova" && c.currentValue === "
 Object.assign(items[0], { faltas: null, anual: 0, r1: 4 });
 const manual = disciplina(items[0], 0);
 assert.equal(model.getAnnualAverage(manual).numericValue, 0);
-assert.equal(model.getAttendanceMetrics(manual).faltas, 7);
+assert.equal(model.getAttendanceMetrics(manual).faltas, null);
 assert.throws(() => disciplina({ ...items[0], faltas: 65 }, 0), /faltas/);
 
 const dir = build();

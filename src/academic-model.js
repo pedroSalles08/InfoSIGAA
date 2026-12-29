@@ -154,6 +154,7 @@
     return {
       limiteFaltas,
       margemFaltas,
+      consumo: margemFaltas == null || !limiteFaltas ? null : 100 * faltas / limiteFaltas,
       percentualFaltas: margemFaltas == null ? null : faltas / aulasTotal * 100,
       status: margemFaltas == null ? "unknown"
         : margemFaltas < 0 ? "critical" : margemFaltas === 0 ? "warning" : "ok"
@@ -163,11 +164,12 @@
   function getAttendanceMetrics(course) {
     const attendance = course?.attendance || {};
     const aulasMinistradas = count(attendance.aulasMinistradas);
-    const aulasTotal = count(attendance.aulasTotal) || null;
+    const aulasTotal = (attendance.unit == null || attendance.unit === "aulas")
+      ? count(attendance.aulasTotal) || null : null;
     const faltasFrequencia = count(attendance.faltas);
     const faltasRegistradas = count(course?.summary?.faltas);
-    const faltas = faltasFrequencia ?? faltasRegistradas;
-    if (aulasTotal == null && faltas == null) return null;
+    const faltas = faltasFrequencia;
+    if (aulasTotal == null && faltas == null && faltasRegistradas == null) return null;
 
     const validTaught = aulasTotal != null && aulasMinistradas != null && aulasMinistradas <= aulasTotal;
     const consistent = faltas != null && aulasTotal != null && faltas <= aulasTotal &&
@@ -179,28 +181,48 @@
       faltas,
       faltasFrequencia,
       faltasRegistradas,
-      source: faltasFrequencia != null ? "frequency" : faltasRegistradas != null ? "grades" : "",
+      source: faltasFrequencia != null ? "frequency" : "",
       percentualCargaMinistrada: validTaught ? clampPercent(reported ?? aulasMinistradas / aulasTotal * 100) : null,
       presencaAtual: consistent && aulasMinistradas > 0 ? (aulasMinistradas - faltas) / aulasMinistradas * 100 : null,
       presencaFinalMaxima: consistent ? (aulasTotal - faltas) / aulasTotal * 100 : null,
-      ...absenceEstimate(faltas, aulasTotal, consistent)
+      ...absenceEstimate(faltas, course.attendanceError || course.outsideCurrentList ? null : aulasTotal, consistent)
     };
   }
 
-  function getGlobalAttendance(courses = []) {
-    const metrics = courses.map((course) => course.outsideCurrentList ? null : getAttendanceMetrics(course));
+  function annualCourses(courses = []) {
+    const year = Math.max(0, ...courses.map(c => Number(c.year) || 0));
+    const unique = new Map();
+    for (const course of courses) {
+      if (course.year && Number(course.year) !== year) continue;
+      const id = course.courseId || course;
+      if (!unique.has(id) || unique.get(id).outsideCurrentList) unique.set(id, course);
+    }
+    return [...unique.values()];
+  }
+
+  function getGlobalAttendance(input = []) {
+    const courses = annualCourses(input);
+    const metrics = courses.map(getAttendanceMetrics);
     const known = metrics.filter((item) => item?.faltas != null);
     const totals = metrics.filter((item) => item?.aulasTotal != null);
     const faltas = known.length ? known.reduce((sum, item) => sum + item.faltas, 0) : null;
     const aulasTotal = totals.length ? totals.reduce((sum, item) => sum + item.aulasTotal, 0) : null;
     // Uma carga ou contagem ausente não pode reduzir artificialmente o percentual.
-    const complete = courses.length > 0 && metrics.every((item) => item?.percentualFaltas != null);
+    const frequencyCount = courses.filter((c, i) => metrics[i]?.faltas != null &&
+      !c.attendanceError && !c.outsideCurrentList && !c.error).length;
+    const covered = courses.length > 0 && frequencyCount === courses.length &&
+      courses.every(c => !c.yearUnknown && !c.partialList);
+    const comparable = covered && metrics.every(m => m.faltasRegistradas != null);
+    const complete = covered && metrics.every((item) => item?.percentualFaltas != null);
     return {
       faltas, aulasTotal, complete,
       courseCount: courses.length,
       reportedCount: known.length,
       totalCount: totals.length,
-      frequencyCount: known.filter((item) => item.source === "frequency").length,
+      frequencyCount, covered,
+      preservedCount: known.length - frequencyCount,
+      pendingCount: courses.length - known.length,
+      gradesDifference: comparable ? faltas - metrics.reduce((sum, m) => sum + m.faltasRegistradas, 0) : null,
       ...absenceEstimate(faltas, complete ? aulasTotal : null, complete)
     };
   }
@@ -225,6 +247,7 @@
     getAvailability,
     getCoursePerformance,
     getAttendanceMetrics,
+    annualCourses,
     getGlobalAttendance,
     getSemester,
     getSemesterAssessments,

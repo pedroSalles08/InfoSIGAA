@@ -125,7 +125,7 @@ const partialCollection = uiModel.getCollectionView({ courses }, {
   failedCourses: [{ courseId: "C", message: "Falha" }],
   comparisonBaseAt: "2026-07-30T10:00:00.000Z"
 });
-assert.match(partialCollection.headline, /2 disciplinas atualizadas; 1 exibe dado anterior/);
+assert.match(partialCollection.headline, /Coleta parcial · Frequência em 2 de 3/);
 assert.strictEqual(partialCollection.preservedCourses[0].courseId, "C");
 
 console.log("ui-model-smoke-ok");
