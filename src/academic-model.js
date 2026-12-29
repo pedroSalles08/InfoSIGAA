@@ -202,7 +202,9 @@
 
   function getGlobalAttendance(input = []) {
     const courses = annualCourses(input);
-    const metrics = courses.map(getAttendanceMetrics);
+    const hasYear = courses.some(c => c.year);
+    // Uma leitura sem ano continua visível na turma, fora do subtotal de um ano confirmado.
+    const metrics = courses.map(c => hasYear && !c.year ? null : getAttendanceMetrics(c));
     const known = metrics.filter((item) => item?.faltas != null);
     const totals = metrics.filter((item) => item?.aulasTotal != null);
     const faltas = known.length ? known.reduce((sum, item) => sum + item.faltas, 0) : null;
@@ -212,7 +214,7 @@
       !c.attendanceError && !c.outsideCurrentList && !c.error).length;
     const covered = courses.length > 0 && frequencyCount === courses.length &&
       courses.every(c => !c.yearUnknown && !c.partialList);
-    const comparable = covered && metrics.every(m => m.faltasRegistradas != null);
+    const comparable = covered && courses.every(c => !c.gradesPending && !c.refreshError) && metrics.every(m => m.faltasRegistradas != null);
     const complete = covered && metrics.every((item) => item?.percentualFaltas != null);
     return {
       faltas, aulasTotal, complete,
@@ -232,10 +234,13 @@
   function attendanceTimeline(courses) {
     const lessons = [];
     const observations = [];
-    for (const course of annualCourses(courses)) {
+    const current = annualCourses(courses);
+    const hasYear = current.some(c => c.year);
+    for (const course of current) {
+      if (hasYear && !course.year) continue;
       for (const item of course.attendanceHistory || []) observations.push({ ...item, course });
       const details = course.attendance?.details || [];
-      if (details.reduce((sum, item) => sum + item.faltas, 0) > course.attendance?.faltas) continue;
+      if (course.attendance?.faltas == null || details.reduce((sum, item) => sum + item.faltas, 0) > course.attendance?.faltas) continue;
       const seen = new Set();
       for (const item of details) {
         const key = item.date.split("/").reverse().join("-");

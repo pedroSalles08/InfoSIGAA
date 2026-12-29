@@ -53,7 +53,8 @@
     const line = node("div", "absence-headline");
     const amount = node("span", "absence-count");
     const year = courses.find(c => c.year)?.year || "";
-    const label = covered ? annual ? `faltas em ${year}` : "faltas nas chamadas" : "faltas · subtotal";
+    const unit = faltas === 1 ? "falta" : "faltas";
+    const label = !covered ? `${unit} · subtotal` : annual && year ? `${unit} em ${year}` : `${unit} nas chamadas`;
     amount.append(node("strong", "", faltas ?? "—"), node("span", "", label));
     line.append(amount);
     if (annual && complete) {
@@ -75,6 +76,8 @@
     if (annual && covered && data?.annualDelta != null) note(`${signed(data.annualDelta)} desde a última consulta comparável`);
     note(`${frequencyCount}/${courseCount} consultadas · ${preservedCount} anteriores · ${pendingCount} pendentes`);
     if (dashboard) {
+      const last = courses.map(c => c.attendance?.updatedAt).filter(Boolean).sort().at(-1);
+      if (last) note(`Última leitura de Frequência em ${formatDateTime(last)}`);
       note(total.gradesDifference == null ? "Sem comparação completa com Ver Notas."
         : `Ver Notas · ${faltas - total.gradesDifference} faltas · Diferença nas chamadas ${signed(total.gradesDifference)}`);
     }
@@ -93,7 +96,8 @@
     const info = node("span", "absence-caption");
     const status = course.outsideCurrentList ? "Fora da lista atual" : course.yearUnknown ? "Ano incerto"
       : course.attendanceError ? "Falha na chamada" : "";
-    const previous = course.attendanceError && m?.faltas != null ? `Anterior · ${formatDateTime(course.attendance.updatedAt)}` : "";
+    const previous = course.attendanceError && m?.faltas != null
+      ? `Anterior · ${formatDateTime(course.attendance.updatedAt) || "sem data"}` : "";
     info.append(node("span", "", [status, previous].filter(Boolean).join(" · ")));
     box.append(numbers);
     if (component) {
@@ -119,13 +123,13 @@
     fact("Aulas ministradas / previstas", `${m?.aulasMinistradas ?? "—"} / ${m?.aulasTotal ?? "—"}`);
     if (mode === "component" && m?.limiteFaltas != null) fact("Limite estimado (25%)", `${m.limiteFaltas} aulas`);
     if (m?.presencaAtual != null) fact("Presença nas aulas ministradas", percent(m.presencaAtual));
-    if (m?.faltas != null && m.aulasTotal && m.percentualFaltas == null) {
+    if (!course.attendanceError && m?.faltas != null && m.aulasTotal && m.percentualFaltas == null) {
       box.append(node("p", "absence-warning", "Contagens incompatíveis. Confira as faltas e as aulas no SIGAA."));
     }
     if (course.attendanceError || course.refreshError || course.error) {
       box.append(node("p", "absence-warning", course.attendanceError || course.refreshError || course.error));
     }
-    const entries = course.attendance?.details || [];
+    const entries = model.attendanceTimeline([course]).lessons;
     if (entries.length) {
       const dates = node("details", "absence-dates");
       dates.append(node("summary", "", "Faltas por data"));

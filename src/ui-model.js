@@ -89,7 +89,7 @@
   }
 
   function legacyGradeValue(grade) {
-    return normalizeText(grade?.value || grade?.valor);
+    return normalizeText(grade?.value ?? grade?.valor);
   }
 
   function legacyPeriodKey(period) {
@@ -137,6 +137,7 @@
     const preferred = semesterFocus(preferences, year);
     if (preferred) return preferred;
     const hasSecondSemesterData = academicModel.annualCourses(courses).some((course) => {
+      if (course.yearUnknown || (course.year && String(course.year) !== String(year))) return false;
       const performance = academicModel.getCoursePerformance(course);
       const second = (performance.semesters || []).find((item) => Number(item.number) === 2);
       return hasAvailableValue(second?.result) || (second?.assessments || []).some(hasAvailableValue) ||
@@ -269,7 +270,7 @@
     return {
       courses: views.length,
       withGrades: views.filter((view) => view.hasGrades).length,
-      noGrades: views.filter((view) => view.state === "no_grades").length,
+      noGrades: views.filter((view) => courseMatchesFilter(view, "no-grades")).length,
       errors: views.filter((view) => view.state === "error" || view.state === "stale").length,
       changes: views.filter((view) => view.hasRecentChange).length,
       changeItems: views.reduce((total, view) => total + view.changes.length, 0),

@@ -202,6 +202,9 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   assert.equal(timeline(reduced.courses).observations[0].before, 6);
   assert.equal(reduced.annualHistory[0].after, 4);
   assert.equal(reduced.annualDelta, -2);
+  const obsolete = await run([room, frequency]);
+  assert.equal(obsolete.ok, false);
+  assert.equal(obsolete.cachedData.courses[0].year, "2027");
   const noCourses = await run([], { html: "<p>Nenhuma turma encontrada</p>" });
   assert.match(noCourses.message, /não há turmas/);
   const noCalls = await run([room, frequency.replace("Total de faltas:", "Sem lançamentos")]);

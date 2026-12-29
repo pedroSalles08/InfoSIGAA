@@ -564,7 +564,10 @@
       const ownerData = privacyStorage.getMatchingPrevious(previousData, { courses: results });
       if (ownerData?.courses?.some(c => c.year && (!year || c.year > year)) ||
           results.some(c => !c.year && !c.error && ownerData?.courses?.some(old => old.courseId === c.courseId))) {
-        throw new Error("Ano letivo não confirmado. Abra as turmas do ano atual.");
+        const message = "Ano letivo não confirmado. Abra as turmas do ano atual.";
+        return withCollectionReceipt(buildRefreshFailure(previousData, startedAt, "refresh_failed", message),
+          collectionReceipt({ attemptedAt: startedAt, scope, outcome: "failed",
+            snapshotAt: previousData.updatedAt, failedCourses: [{ courseId: "", message }] }));
       }
       const matchingPrevious = sameYear(ownerData, year);
       const previousCourses = matchingPrevious?.courses || [];
@@ -584,7 +587,8 @@
       const savedData = await persistSuccessfulData(data, privacyContext, previousData);
       const failedCourses = savedData.courses.filter((course) => course.yearUnknown || course.attendanceError || (!quick && (course.error || course.refreshError)))
         .map((course) => ({ courseId: courseId(course), message: course.attendanceError || course.error || course.refreshError || "Ano não confirmado." }));
-      const updatedCourseIds = savedData.courses.filter(c => !c.attendanceError && c.attendance?.faltas != null).map(courseId);
+      const updatedCourseIds = savedData.courses
+        .filter(c => (!year || c.year) && !c.attendanceError && c.attendance?.faltas != null).map(courseId);
       const previousIds = new Set(previousCourses.filter(c => c.attendance?.faltas != null).map(courseId));
       return withCollectionReceipt(savedData, collectionReceipt({
         attemptedAt: startedAt, outcome: failedCourses.length ? "partial" : "complete", scope,
