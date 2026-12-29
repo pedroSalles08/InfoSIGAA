@@ -30,7 +30,8 @@ O Google Chrome é o único navegador oficialmente suportado no momento. A insta
 2. Extraia o pacote em uma pasta permanente.
 3. Abra `chrome://extensions`, ative o modo do desenvolvedor e escolha **Carregar sem compactação**.
 4. Selecione a pasta extraída que contém o `manifest.json`.
-5. Escolha o modo de privacidade no primeiro uso, entre no SIGAA, abra o Portal do Discente e clique em **Atualizar tudo** para carregar notas e frequência.
+5. Escolha o modo de privacidade. Em **Configurações → Regra de frequência**, selecione **Técnico integrado · anual** ou **Por disciplina**. Sem escolha, o painel mostra as contagens sem presumir o regime.
+6. Entre no SIGAA, abra o Portal do Discente e clique em **Atualizar faltas**. Para incluir as notas, use **Atualizar tudo**.
 
 Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualizações também são manuais; o guia permanente explica como substituir os arquivos e recarregar a extensão sem criar outra instalação. Para usuários, o pacote correto é o indicado nessa página — não os arquivos automáticos “Source code” do GitHub.
 
@@ -41,8 +42,8 @@ Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualiza
 - Exibe um dashboard local em `dashboard.html`, aberto pelo popup, com boletim da coleta, lista comparativa de disciplinas e simuladores contextuais.
 - Mantém o popup como consulta rápida autossuficiente, com resumo, busca, filtros, período em foco e cards expansíveis por disciplina; o dashboard concentra panorama, comparação, simuladores e controles avançados.
 - O popup abre em **Faltas**. Use **Atualizar faltas** para consultar a chamada sem abrir Ver Notas. A opção **Notas** mostra os dados salvos e **Atualizar tudo** consulta as duas fontes.
-- Cada barra indica o consumo da margem estimada de 25% em aulas. O percentual global divide a soma das faltas pela soma das aulas previstas de todas as disciplinas. O regime do curso pode variar. Dados incompletos aparecem como parciais.
-- A expansão mostra a contagem da aba Frequência e a de Ver Notas separadamente. Se a chamada estiver indisponível, a extensão identifica a fonte alternativa ou os dados anteriores. Uma falha total preserva a última coleta válida.
+- A soma usa apenas o total explícito de Frequência de cada turma. Zero e correções para baixo são válidos. Expanda a disciplina para comparar com Ver Notas e conferir as datas.
+- O resumo separa turmas consultadas, leituras anteriores e pendências. Se uma turma desaparecer da lista, o painel mantém a última chamada conhecida da mesma matrícula e ano e marca a cobertura parcial.
 - No modo pessoal, mantém o último resultado válido em `chrome.storage.local` e compara cada atualização com o snapshot anterior.
 - No modo compartilhado e em janelas anônimas, mantém dados acadêmicos apenas temporariamente durante a sessão atual do Chrome; o painel pode ser reaberto enquanto essa sessão estiver ativa.
 - Oferece controle para limpar notas, frequência e histórico de mudanças sem alterar a sessão do SIGAA.
@@ -53,7 +54,17 @@ Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualiza
 - Permite cenários locais por soma, média simples ou média ponderada sem misturá-los aos dados oficiais.
 - Em caso de sessão expirada, cancelamento ou falha total, mantém o último snapshot válido no armazenamento correspondente ao modo atual e orienta o usuário a entrar novamente.
 - Se uma matéria falhar, registra o erro apenas nela e mantém o resultado das demais.
-- No dashboard, ordene por mais faltas ou menor margem e filtre as disciplinas que atingiram o limite estimado. O resumo global continua considerando todas as turmas.
+- No dashboard, ordene por mais faltas. No modo por disciplina também é possível ordenar pela margem ou filtrar os componentes no limite.
+
+### Como interpretar as faltas
+
+No [técnico integrado do IFFar](https://www.iffarroupilha.edu.br/component/k2/attachments/download/56548/85b5f1ba35da69d97318aafa979f5da4#page=13), a referência de 75% de presença considera o conjunto anual. O limite estimado é a soma das aulas previstas dividida por quatro, arredondada para baixo uma única vez. A margem é o limite menos as faltas. No modo por disciplina, o cálculo vale para cada componente separadamente. São estimativas em aulas, sem determinar aprovação.
+
+Com 184 faltas em 1.280 aulas previstas, o consumo é de 57,5% do limite de 320 e a margem é de 136 aulas. A presença atual considera somente as aulas ministradas. A simulação de mais 6 faltas projeta 190 e margem de 130, sem alterar a coleta.
+
+Se a lista ou as chamadas estiverem incompletas, confira o subtotal e as datas anteriores. Se a carga em aulas estiver ausente ou incompatível, a extensão suspende a estimativa. Tente atualizar pela Turma Virtual quando houver divergência com a lista do Portal. A diferença global frente a Ver Notas exige as mesmas turmas nas duas fontes.
+
+O **Histórico de faltas** separa o acumulado das datas de aula disponíveis das mudanças de total detectadas entre consultas. A primeira leitura estabelece a base de comparação. Atualizar novamente com o mesmo total não cria outra mudança. O histórico segue o modo de privacidade e é removido com **Limpar dados**.
 
 ### O que a extensão não faz
 
@@ -127,11 +138,14 @@ A extensão precisa preservar campos e estados do formulário, como `javax.faces
 Na raiz do projeto, com Node.js 18 ou superior, execute `node scripts/build-debug.js`. Em `chrome://extensions`, ative **Modo do desenvolvedor**, clique em **Carregar sem compactação** e selecione **build/infosigaa-debug**. O Chrome abre o painel na primeira instalação. Para voltar, use **Detalhes → Opções da extensão** em **InfoSIGAA • Simulador local**.
 
 1. Escolha uma disciplina, edite os valores e clique em **Aplicar simulação** antes de trocar de disciplina. O popup ao lado e o dashboard usam o mesmo cenário salvo.
-2. Experimente **No limite** e **Acima do limite**. Esses atalhos aumentam as aulas ministradas se necessário. Deixe **Faltas** vazio e informe **Faltas em Ver Notas** para testar a fonte alternativa.
+2. Experimente **No limite** e **Acima do limite**. Esses atalhos aumentam as aulas ministradas se necessário. Deixe **Faltas** vazio e informe **Faltas em Ver Notas** para conferir a pendência sem substituição da chamada.
 3. Em **Notas**, um zero conta como nota lançada. Uma avaliação vazia fica pendente. O simulador calcula cada semestre pela média simples da prova e do trabalho e a anual pelos pesos de 40% e 60%. Você pode preencher os resultados manualmente.
 4. Abra o dashboard e aplique outra simulação para conferir as mudanças. **Restaurar exemplos** reinicia os dados das três disciplinas e a comparação.
+5. Use **14 turmas · 184 faltas** e selecione o integrado nas configurações do popup. Confira a diferença de +42 frente às 142 faltas de Ver Notas. No dashboard, simule mais 6 aulas. Depois, reduza a primeira chamada de 15 para 13 e confira a mudança de −2 no histórico.
 
 Esta cópia usa armazenamento próprio em modo pessoal e substitui a coleta pelo painel. Ela testa a interface e os cálculos sem consultar o SIGAA. Após editar o código, repita o comando, recarregue a extensão de teste no Chrome e reabra o painel.
+
+Na volta às aulas, confira manualmente a lista anual e a soma das chamadas turma por turma. Verifique se a carga está em aulas, se o HTML real identifica cada turma e se as datas e os totais correspondem ao SIGAA. O simulador e os testes com HTML sintético não verificam essas condições reais.
 
 Para distribuição, use somente o ZIP gerado por `scripts/package-extension.ps1`. A pasta `build/` é ignorada pelo Git e os arquivos em `dev/simulador/` ficam fora da lista de publicação.
 

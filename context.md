@@ -92,7 +92,11 @@ Popup e dashboard reconhecem o resultado de modo independente: visualizar a conc
 
 ## Frequência
 
-O fetcher não abre a opção “Frequência” de cada Turma Virtual. As faltas vêm da tabela “Ver Notas”; aulas ministradas, carga total e percentual de carga ministrada vêm da tela inicial da Turma Virtual.
+A ação manual de escopo `attendance` consulta Frequência nas Turmas Virtuais. O escopo `all` também consulta Ver Notas. Cada turma contribui uma vez com `attendance.faltas`. O valor de `summary.faltas` serve apenas para comparação. Ausência de leitura preserva a chamada anterior da mesma matrícula, ano e turma ou deixa uma pendência. Divergências entre Portal, AVA e turmas já conhecidas do ano podem tornar a cobertura parcial.
+
+A modalidade é explícita e acompanha o armazenamento das configurações de simulação. No integrado, a barra mostra o consumo do limite anual, calculado como `floor(soma das aulas previstas / 4)`. A margem depende de cobertura completa e carga compatível em aulas. Por disciplina, os limites são individuais. A projeção de faltas permanece na interface.
+
+O snapshot separa as datas de aula de `attendance.details` das variações detectadas em `attendanceHistory`. A base `annualBaseline` identifica o conjunto de turmas da última leitura completa para comparar totais. O dashboard exibe `annualHistory` separadamente do acumulado por aula. Uma correção atualiza a contagem e pode reduzir o total.
 
 Quando faltas e totais estão explicitamente disponíveis, o modelo calcula:
 
