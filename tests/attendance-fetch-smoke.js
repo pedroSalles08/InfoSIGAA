@@ -245,5 +245,28 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   const correction = await run(synthetic.flatMap(c => [c.room, c.call.replace("15</p>", "13</p>")]), { html });
   assert.equal(correction.annualDelta, -2);
   assert.equal(correction.annualHistory.length, 1);
+
+  const uncertain = synthetic.map((c, i) => i === 13 ? { ...c, room: c.room.replace("(2026)", "") } : c);
+  const collectPartial = () => run(uncertain.flatMap(c => [c.room, c.call]), { html });
+  const lostYear = await collectPartial();
+  assert.equal(lostYear.collectionReceipt.outcome, "partial");
+  assert.deepEqual(lostYear.collectionReceipt.preservedCourseIds, ["SYN_13"]);
+  assert.equal(ui.getOverview(lostYear.courses).attendance.margemFaltas, null);
+
+  await storage.clearAcademicData();
+  const pending = await collectPartial();
+  assert.equal(ui.getOverview(pending.courses).attendance.faltas, 171);
+  uncertain[0].call = uncertain[0].call.replace("15</p>", "13</p>");
+  const corrected = await collectPartial();
+  assert.equal(corrected.collectionReceipt.outcome, "partial");
+  assert.equal(corrected.collectionReceipt.updatedCourseIds.length, 13);
+  assert.equal(corrected.collectionReceipt.comparableCourseIds.length, 13);
+  const subtotal = ui.getOverview(local.values[storage.DATA_KEY].courses).attendance;
+  assert.equal(subtotal.faltas, 169);
+  assert.equal(subtotal.pendingCount, 1);
+  assert.equal(subtotal.margemFaltas, null);
+  assert.equal(corrected.annualDelta, null);
+  assert.equal(corrected.courses[0].attendanceHistory[0].after, 13);
+  assert.equal(corrected.courses[13].yearUnknown, true);
   console.log("attendance-fetch-smoke-ok");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

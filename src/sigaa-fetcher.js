@@ -562,8 +562,7 @@
       const [enrollment] = enrollments;
       for (const course of results) course.enrollment = enrollment;
       const ownerData = privacyStorage.getMatchingPrevious(previousData, { courses: results });
-      if (ownerData?.courses?.some(c => c.year && (!year || c.year > year)) ||
-          results.some(c => !c.year && !c.error && ownerData?.courses?.some(old => old.courseId === c.courseId))) {
+      if (ownerData?.courses?.some(c => c.year && (!year || c.year > year))) {
         const message = "Ano letivo não confirmado. Abra as turmas do ano atual.";
         return withCollectionReceipt(buildRefreshFailure(previousData, startedAt, "refresh_failed", message),
           collectionReceipt({ attemptedAt: startedAt, scope, outcome: "failed",
@@ -572,7 +571,10 @@
       const matchingPrevious = sameYear(ownerData, year);
       const previousCourses = matchingPrevious?.courses || [];
       for (const result of results) {
-        if (!result.year && result.error && previousCourses.some(c => c.courseId === result.courseId)) {
+        if (!result.year && previousCourses.some(c => c.courseId === result.courseId)) {
+          // O ID só permite preservar a leitura confirmada, nunca atribuir o ano à nova chamada.
+          result.error ||= "Ano da turma não confirmado.";
+          delete result.attendance;
           result.year = year;
         }
       }
