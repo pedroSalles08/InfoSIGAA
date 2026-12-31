@@ -563,12 +563,6 @@
       const [enrollment] = enrollments;
       for (const course of results) course.enrollment = enrollment;
       const ownerData = privacyStorage.getMatchingPrevious(previousData, { courses: results });
-      if (ownerData?.courses?.some(c => c.year && (!year || c.year > year))) {
-        const message = "Ano letivo não confirmado. Abra as turmas do ano atual.";
-        return withCollectionReceipt(buildRefreshFailure(previousData, startedAt, "refresh_failed", message),
-          collectionReceipt({ attemptedAt: startedAt, scope, outcome: "failed",
-            snapshotAt: previousData.updatedAt, failedCourses: [{ courseId: "", message }] }));
-      }
       const matchingPrevious = sameYear(ownerData, year);
       const previousCourses = matchingPrevious?.courses || [];
       for (const result of results) {
@@ -578,6 +572,12 @@
           delete result.attendance;
           result.year = year;
         }
+      }
+      if (results.every(c => c.error) || ownerData?.courses?.some(c => c.year && (!year || c.year > year))) {
+        const message = "Ano letivo não confirmado. Abra as turmas do ano atual.";
+        return withCollectionReceipt(buildRefreshFailure(previousData, startedAt, "refresh_failed", message),
+          collectionReceipt({ attemptedAt: startedAt, scope, outcome: "failed",
+            snapshotAt: previousData.updatedAt, failedCourses: [{ courseId: "", message }] }));
       }
       const updatedAt = new Date().toISOString();
       const data = globalThis.SigaaSnapshot.mergeCollection(matchingPrevious, results, updatedAt, quick);
