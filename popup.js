@@ -30,6 +30,7 @@
     courseListHeading: document.getElementById("course-list-heading"),
     courseCount: document.getElementById("course-count"),
     dashboard: document.getElementById("dashboard"),
+    attendanceSetup: document.getElementById("attendance-setup"),
     privacySetup: document.getElementById("privacy-setup"),
     privacySettings: document.getElementById("privacy-settings"),
     settingsDescription: document.getElementById("settings-description"),
@@ -49,12 +50,25 @@
     mode.value = settings.attendanceMode;
   }
 
-  mode.addEventListener("change", async () => {
+  async function saveMode(value) {
     const context = getPrivacyContext();
     const settings = await privacyStorage.loadSimulationSettings(context);
-    if (!await privacyStorage.saveSimulationSettings(context, { ...settings, attendanceMode: mode.value })) {
+    const saved = await privacyStorage.saveSimulationSettings(context, { ...settings, attendanceMode: value });
+    if (!saved) throw new Error("Não foi possível salvar a modalidade.");
+  }
+
+  mode.addEventListener("change", async () => {
+    const error = document.getElementById("mode-error");
+    error.hidden = true;
+    mode.disabled = elements.closeSettingsButton.disabled = true;
+    try {
+      await saveMode(mode.value);
+    } catch (failure) {
       await loadMode();
-      setStatus("Não foi possível salvar a modalidade.", "warning");
+      error.textContent = failure.message;
+      error.hidden = false;
+    } finally {
+      mode.disabled = elements.closeSettingsButton.disabled = false;
     }
   });
 
@@ -1130,6 +1144,7 @@
 
   async function showDashboard({ reload = true, message = "" } = {}) {
     elements.privacySetup.hidden = true;
+    elements.attendanceSetup.hidden = true;
     elements.privacySettings.hidden = true;
     elements.dashboard.hidden = false;
     elements.refreshButton.hidden = false;
@@ -1202,6 +1217,7 @@
   }
 
   async function applyDeviceMode(mode) {
+    const firstUse = !deviceMode;
     if (mode === privacyStorage.PUBLIC_MODE) {
       currentData = null;
       elements.courses.textContent = "";
@@ -1213,6 +1229,16 @@
     currentData = null;
     expandedCourseId = "";
 
+    if (firstUse) {
+      const settings = await privacyStorage.loadSimulationSettings(getPrivacyContext());
+      if (!settings.attendanceMode) {
+        elements.privacySetup.hidden = true;
+        elements.attendanceSetup.hidden = false;
+        updatePrivacySummary();
+        document.getElementById("attendance-setup-title").focus();
+        return;
+      }
+    }
     await showDashboard({ reload: true });
   }
 
@@ -1325,6 +1351,22 @@
       elements.privacySetup.querySelector(".panel-description").textContent =
         error.message || "Não foi possível salvar sua escolha.";
     });
+  });
+  elements.attendanceSetup.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-setup-attendance]");
+    if (!button) return;
+    const choices = elements.attendanceSetup.querySelectorAll("button");
+    choices.forEach(choice => { choice.disabled = true; });
+    try {
+      const value = button.dataset.setupAttendance;
+      if (value) await saveMode(value);
+      await showDashboard();
+    } catch (failure) {
+      const error = elements.attendanceSetup.querySelector("[role=alert]");
+      error.textContent = failure.message;
+      error.hidden = false;
+      choices.forEach(choice => { choice.disabled = false; });
+    }
   });
   elements.privacySettings.addEventListener("click", (event) => {
     const deviceModeButton = event.target.closest("[data-device-mode]");

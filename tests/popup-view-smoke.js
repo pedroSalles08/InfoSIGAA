@@ -21,6 +21,8 @@ class Element {
   replaceChildren(...items) { this.children = items; }
   get childElementCount() { return this.children.length; }
   addEventListener(name, listener) { this.listeners[name] = listener; }
+  focus() {}
+  querySelectorAll() { return []; }
   click() { this.listeners.click(); }
 }
 const elements = new Map();
@@ -55,7 +57,7 @@ const context = vm.createContext({
 for (const file of ["src/academic-model.js", "src/ui-format.js", "src/ui-model.js", "src/attendance-ui.js", "popup.js"]) {
   vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
 }
-setImmediate(() => {
+setImmediate(async () => {
   const list = byId("courses");
   assert.equal(list.children.length, 6);
   assert.equal(list.children[0].className, "absence-course");
@@ -72,5 +74,41 @@ setImmediate(() => {
   assert.equal(views[0].attributes["aria-pressed"], "true");
   assert.equal(list.children[0].className, "absence-course");
   assert.equal(byId("course-filters").hidden, true);
+  assert.equal(byId("attendance-setup").hidden, true);
+  assert.equal(byId("attendance-mode").value, "annual");
+
+  const storage = context.InfoSigaaPrivacyStorage;
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const clickChoice = (id, dataset) => byId(id).listeners.click({ target: { closest: () => ({ dataset }) } });
+  for (const choice of ["annual", "component", ""]) {
+    elements.clear();
+    let settings = { attendanceMode: "", byYearAndCourse: { A: { target: 8 } } };
+    let writes = 0;
+    storage.getPrivacyState = async () => ({ deviceMode: "" });
+    storage.setDeviceMode = async () => {};
+    storage.loadSimulationSettings = async () => settings;
+    storage.saveSimulationSettings = async (_, next) => {
+      writes++;
+      settings = next;
+      return true;
+    };
+    vm.runInContext(fs.readFileSync("popup.js", "utf8"), context);
+    await tick();
+    assert.equal(byId("privacy-setup").hidden, false);
+    clickChoice("privacy-setup", { setupMode: "personal" });
+    await tick();
+    assert.equal(byId("privacy-setup").hidden, true);
+    assert.equal(byId("attendance-setup").hidden, false);
+    assert.equal(byId("dashboard").hidden, true);
+    await clickChoice("attendance-setup", { setupAttendance: choice });
+    assert.equal(byId("dashboard").hidden, false);
+    assert.equal(settings.attendanceMode, choice);
+    assert.equal(writes, choice ? 1 : 0);
+    const mode = byId("attendance-mode");
+    mode.value = choice === "annual" ? "component" : "annual";
+    await mode.listeners.change();
+    assert.equal(settings.attendanceMode, mode.value);
+    assert.equal(settings.byYearAndCourse.A.target, 8);
+  }
   console.log("popup-view-smoke-ok");
 });

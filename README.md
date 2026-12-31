@@ -30,7 +30,7 @@ O Google Chrome é o único navegador oficialmente suportado no momento. A insta
 2. Extraia o pacote em uma pasta permanente.
 3. Abra `chrome://extensions`, ative o modo do desenvolvedor e escolha **Carregar sem compactação**.
 4. Selecione a pasta extraída que contém o `manifest.json`.
-5. Escolha o modo de privacidade. Em **Configurações → Regra de frequência**, selecione **Técnico integrado · anual** ou **Por disciplina**. Sem escolha, o painel mostra as contagens sem presumir o regime.
+5. Escolha o modo de privacidade e depois **Técnico integrado · anual** ou **Por disciplina**. Use **Escolher depois** para ver só as contagens. Para definir ou mudar a modalidade, abra **Configurações → Regra de frequência**. Quem já configurou o dispositivo mantém as preferências atuais.
 6. Entre no SIGAA, abra o Portal do Discente e clique em **Atualizar faltas**. Para incluir as notas, use **Atualizar tudo**.
 
 Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualizações também são manuais; o guia permanente explica como substituir os arquivos e recarregar a extensão sem criar outra instalação. Para usuários, o pacote correto é o indicado nessa página — não os arquivos automáticos “Source code” do GitHub.
