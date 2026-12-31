@@ -61,6 +61,10 @@
     return n > 0 ? `+${n}` : String(n);
   }
 
+  function latestReading(courses) {
+    return courses.map(c => c.attendance?.updatedAt).filter(Boolean).sort().at(-1);
+  }
+
   function summary(container, courses, mode, data, dashboard = false) {
     container.replaceChildren();
     container.hidden = !courses.length;
@@ -91,15 +95,20 @@
         node("span", "", `Limite estimado · ${total.limiteFaltas} aulas`));
       if (!dashboard) facts.append(bar(total.consumo));
       facts.append(estimate);
-      if (!dashboard) note(`${formatNumber(total.aulasTotal)} aulas previstas · limite estimado de 25%`);
     } else if (annual) {
       note(!covered ? "Cobertura parcial. Margem anual indisponível."
         : "Limite indisponível. Confira a carga em aulas e as contagens de cada turma.");
     }
-    if (annual && covered && data?.annualDelta != null) note(`${signed(data.annualDelta)} desde a última consulta comparável`);
-    note(`${frequencyCount}/${courseCount} consultadas · ${preservedCount} anteriores · ${pendingCount} pendentes`);
+    if (annual && covered && data?.annualDelta != null) {
+      note(data.annualDelta === 0 ? "Sem mudança desde a última consulta comparável"
+        : `${signed(data.annualDelta)} desde a última consulta comparável`);
+    }
+    const coverage = [`${frequencyCount}/${courseCount} ${courseCount === 1 ? "turma consultada" : "turmas consultadas"}`];
+    if (preservedCount) coverage.push(`${preservedCount} ${preservedCount === 1 ? "anterior" : "anteriores"}`);
+    if (pendingCount) coverage.push(`${pendingCount} ${pendingCount === 1 ? "pendente" : "pendentes"}`);
+    note(coverage.join(" · "));
     if (dashboard) {
-      const last = courses.map(c => c.attendance?.updatedAt).filter(Boolean).sort().at(-1);
+      const last = latestReading(courses);
       if (last) note(`Última leitura de Frequência em ${formatDateTime(last)}`);
       note(total.gradesDifference == null ? "Sem comparação completa com Ver Notas."
         : `Ver Notas · ${faltas - total.gradesDifference} faltas · Diferença nas chamadas ${signed(total.gradesDifference)}`);
@@ -122,13 +131,13 @@
       : course.attendanceError ? "Falha na chamada" : "";
     const previous = course.attendanceError && m?.faltas != null
       ? `Anterior · ${formatDateTime(course.attendance.updatedAt) || "sem data"}` : "";
-    info.append(node("span", "", [status, previous].filter(Boolean).join(" · ")));
+    if (status) info.append(node("span", "absence-warning", [status, previous].filter(Boolean).join(" · ")));
     box.append(numbers);
     if (component) {
       info.append(node("strong", "", margin(m?.margemFaltas)));
       box.append(bar(m?.consumo));
     }
-    box.append(info);
+    if (status || component) box.append(info);
     return box;
   }
 
@@ -166,5 +175,5 @@
     return box;
   }
 
-  globalThis.InfoSigaaAttendanceUi = { summary, comparison, detail, margin };
+  globalThis.InfoSigaaAttendanceUi = { summary, comparison, detail, margin, latestReading };
 })();

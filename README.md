@@ -41,7 +41,7 @@ Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualiza
 - Lê as matérias do período e separa avaliações individuais, resultados semestrais, exame e média anual conforme a estrutura informada pelo SIGAA.
 - Exibe um dashboard local em `dashboard.html`, aberto pelo popup, com boletim da coleta, lista comparativa de disciplinas e simuladores contextuais.
 - Mantém o popup como consulta rápida autossuficiente, com resumo, busca, filtros, período em foco e cards expansíveis por disciplina; o dashboard concentra panorama, comparação, simuladores e controles avançados.
-- O popup abre em **Faltas**. Use **Atualizar faltas** para consultar a chamada sem abrir Ver Notas. A opção **Notas** mostra os dados salvos e **Atualizar tudo** consulta as duas fontes.
+- O popup abre em **Faltas**. Use **Atualizar faltas** para consultar a chamada sem abrir Ver Notas. A opção **Notas** mostra os dados salvos e destaca **Atualizar tudo**, que consulta as duas fontes. Sem modalidade definida, o atalho no resumo de faltas abre diretamente a regra nas configurações.
 - A soma usa apenas o total explícito de Frequência de cada turma. Zero e correções para baixo são válidos. Expanda a disciplina para comparar com Ver Notas e conferir as datas.
 - O resumo separa turmas consultadas, leituras anteriores e pendências. Se uma turma desaparecer da lista, o painel mantém a última chamada conhecida da mesma matrícula e ano e marca a cobertura parcial.
 - Uma turma sem ano confirmado não bloqueia atualizações das outras. O subtotal anual exclui leituras sem ano e a margem fica indisponível enquanto houver pendências.

@@ -269,11 +269,13 @@
   }
 
   function renderOverallSummary(courses) {
+    if (courses.every(course => course.gradesPending)) {
+      return { element: createElement("span", "", "Use Atualizar tudo para consultar as notas."), hasWarning: false };
+    }
     const overview = uiModel.getOverview(courses, getSemesterFocus());
     const container = createElement("div", "status-chips");
 
     container.appendChild(renderStatusChip("com notas", overview.withGrades, "ok"));
-    container.appendChild(renderStatusChip("médias anuais", overview.annualAverages, "average"));
 
     if (overview.noGrades > 0) {
       container.appendChild(renderStatusChip("sem notas", overview.noGrades, "no-grades"));
@@ -513,7 +515,7 @@
     }
 
     if (course.noGrades || course.gradesPending) {
-      container.appendChild(createElement("p", "empty-notes", course.gradesPending ? "Use Atualizar tudo para consultar as notas." : course.message || "Ainda não há notas lançadas para esta matéria."));
+      if (!course.gradesPending) container.appendChild(createElement("p", "empty-notes", course.message || "Ainda não há notas lançadas para esta matéria."));
       if (view.state === "stale") {
         container.appendChild(renderCourseNotice("Dados anteriores:", view.stateMessage || "A atualização mais recente não foi concluída.", "stale-notice"));
       }
@@ -532,7 +534,6 @@
     [
       focus ? renderCompactStat(`${focus}º sem.`, semesterResult?.availability === "available" ? semesterResult.value : "Não informado", "average") : null,
       renderCompactStat("Média anual", view.annualAverage?.value || course.summary?.mediaAnual, "average"),
-      renderCompactStat("Faltas · Ver Notas", course.summary?.faltas, "absence"),
       renderCompactStat("Situação", view.situation?.value || course.summary?.situacao, "status")
     ].filter(Boolean).forEach((item) => stats.appendChild(item));
 
@@ -757,7 +758,7 @@
     const view = uiModel.getCourseView(course, getSemesterFocus());
     if (currentView === "attendance") {
       const article = createElement("article", "absence-course");
-      const button = createElement("button", "absence-toggle");
+      const button = createElement("button", mode.value === "component" ? "absence-toggle" : "absence-toggle compact");
       button.type = "button";
       button.dataset.courseKey = expansion.courseKey;
       button.setAttribute("aria-expanded", String(expansion.expanded));
@@ -865,7 +866,7 @@
     if (!data) {
       const empty = createElement("div", "empty-results");
       empty.append(createElement("strong", "", "Nenhuma coleta neste dispositivo"),
-        createElement("p", "", "Entre no SIGAA e escolha Atualizar faltas ou Atualizar tudo para incluir as notas."));
+        createElement("p", "", "Entre no SIGAA para consultar suas turmas. Atualizar tudo inclui as notas."));
       const open = createElement("button", "secondary-button", "Abrir SIGAA");
       open.type = "button";
       open.addEventListener("click", () => openSigaaPortal().catch((error) => setStatus(error.message, "warning")));
@@ -894,13 +895,15 @@
       elements.overview.hidden = false;
     } else {
       elements.overview.className = "";
+      const last = attendanceUi.latestReading(courses);
+      if (last) elements.lastUpdated.textContent = `Consulta em ${formatDateValue(last)}`;
       attendanceUi.summary(elements.overview, courses, mode.value, data);
       elements.barNote.hidden = Boolean(mode.value);
     }
     elements.controls.hidden = false;
 
     const filteredCourses = getFilteredCourses(courses);
-    elements.courseListHeading.hidden = false;
+    elements.courseListHeading.hidden = !showGrades && !searchQuery;
     elements.courseCount.textContent = filteredCourses.length === courses.length
       ? `${courses.length} ${courses.length === 1 ? "disciplina" : "disciplinas"}`
       : `${filteredCourses.length} de ${courses.length}`;
@@ -987,6 +990,7 @@
     elements.clearDataButton.disabled = running;
     elements.quickButton.disabled = running;
     elements.settingsButton.disabled = running;
+    elements.barNote.disabled = running;
     elements.cancelRefreshButton.hidden = !running;
     if (!elements.privacySettings.hidden) updateSettingsContent();
   }
@@ -1312,6 +1316,8 @@
   const views = document.querySelectorAll("[data-view]");
   views.forEach((button) => button.addEventListener("click", () => {
     currentView = button.dataset.view;
+    elements.quickButton.hidden = currentView === "grades";
+    elements.refreshButton.className = currentView === "grades" ? "" : "secondary-button";
     expandedCourseId = "";
     hideTooltip();
     views.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
@@ -1332,6 +1338,10 @@
       .catch((error) => setStatus(error.message || "Não foi possível abrir o dashboard.", "warning"));
   });
   elements.settingsButton.addEventListener("click", showSettings);
+  elements.barNote.addEventListener("click", () => {
+    showSettings();
+    mode.focus();
+  });
   elements.closeSettingsButton.addEventListener("click", () => showDashboard({ reload: false }));
   elements.clearDataButton.addEventListener("click", requestClearData);
   elements.privacySetup.addEventListener("click", (event) => {

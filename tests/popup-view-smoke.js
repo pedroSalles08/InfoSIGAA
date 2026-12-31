@@ -64,13 +64,19 @@ setImmediate(async () => {
   assert.match(list.textContent, /10 faltas/);
   assert.doesNotMatch(list.textContent, /Média anual|margem|No limite/);
   assert.equal(byId("focus-control").hidden, true);
+  assert.equal(byId("course-list-heading").hidden, true);
+  assert.match(list.children[0].children[0].className, /compact/);
   views[1].click();
+  assert.equal(byId("refresh-attendance").hidden, true);
+  assert.equal(byId("refresh-button").hidden, false);
+  assert.equal(byId("course-list-heading").hidden, false);
   assert.equal(views[0].attributes["aria-pressed"], "false");
   assert.equal(views[1].attributes["aria-pressed"], "true");
   assert.match(list.textContent, /Média anual/);
   assert.match(list.textContent, /6,5 → 8,5/);
   assert.equal(byId("focus-control").hidden, false);
   views[0].click();
+  assert.equal(byId("refresh-attendance").hidden, false);
   assert.equal(views[0].attributes["aria-pressed"], "true");
   assert.equal(list.children[0].className, "absence-course");
   assert.equal(byId("course-filters").hidden, true);
@@ -87,6 +93,7 @@ setImmediate(async () => {
     assert.ok(overview.textContent.includes(text), text);
   }
   assert.match(overview.textContent, /136 aulas de margem/);
+  assert.doesNotMatch(overview.textContent, /0 anteriores|0 pendentes/);
   renderSummary("component");
   assert.doesNotMatch(overview.textContent, /consumido|restantes/);
   renderSummary("annual", false);
@@ -100,7 +107,14 @@ setImmediate(async () => {
   annual[0].attendanceError = "Falha";
   renderSummary();
   assert.match(overview.textContent, /Cobertura parcial/);
+  assert.match(overview.textContent, /1 anterior/);
   assert.doesNotMatch(overview.textContent, /consumido|restantes|aulas de margem/);
+
+  data.courses = [{ courseId: "A", name: "Física", gradesPending: true, attendance: { faltas: 0 } }];
+  views[1].click();
+  assert.match(byId("overview").textContent, /Atualizar tudo/);
+  assert.doesNotMatch(list.textContent, /Atualizar tudo/);
+  views[0].click();
 
   const storage = context.InfoSigaaPrivacyStorage;
   const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -128,6 +142,7 @@ setImmediate(async () => {
     await clickChoice("attendance-setup", { setupAttendance: choice });
     assert.equal(byId("dashboard").hidden, false);
     assert.equal(settings.attendanceMode, choice);
+    assert.equal(byId("bar-note").hidden, Boolean(choice));
     assert.equal(writes, choice ? 1 : 0);
     const mode = byId("attendance-mode");
     mode.value = choice === "annual" ? "component" : "annual";
