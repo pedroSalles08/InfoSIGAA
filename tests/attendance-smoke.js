@@ -81,10 +81,24 @@ assert.equal(result.limiteFaltas, 320);
 assert.equal(result.margemFaltas, 136);
 assert.equal(result.consumo, 57.5);
 assert.equal(result.gradesDifference, 42);
+assert.equal(result.aulasRestantes, null);
+const scheduled = annual.map(course => ({
+  ...course, attendance: { ...course.attendance, aulasMinistradas: 60 }
+}));
+const confirmed = model.getGlobalAttendance(scheduled);
+assert.equal(confirmed.aulasRestantes, 440);
+assert.equal(confirmed.progress, 100 * 840 / 1280);
+for (const course of scheduled) course.attendance.aulasMinistradas = course.attendance.aulasTotal;
+assert.equal(model.getGlobalAttendance(scheduled).aulasRestantes, 0);
+scheduled[0].attendance.aulasMinistradas++;
+assert.equal(model.getGlobalAttendance(scheduled).aulasRestantes, null);
+delete scheduled[0].attendance.aulasMinistradas;
+assert.equal(model.getGlobalAttendance(scheduled).aulasRestantes, null);
 const mixed = model.getGlobalAttendance([...annual, { courseId: "?", attendance: { faltas: 20, aulasTotal: 80 } }]);
 assert.equal(mixed.faltas, 184);
 assert.equal(mixed.pendingCount, 1);
 assert.equal(mixed.margemFaltas, null);
+assert.equal(mixed.aulasRestantes, null);
 annual[0].attendanceError = "Falha";
 annual[1].attendance = null;
 const partial = model.getGlobalAttendance(annual);

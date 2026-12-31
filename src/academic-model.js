@@ -216,10 +216,12 @@
       courses.every(c => !c.yearUnknown && !c.partialList);
     const comparable = covered && courses.every(c => !c.gradesPending && !c.refreshError) && metrics.every(m => m.faltasRegistradas != null);
     const complete = covered && metrics.every((item) => item?.percentualFaltas != null);
+    const taught = complete && metrics.every(m => m.aulasMinistradas != null)
+      ? metrics.reduce((sum, m) => sum + m.aulasMinistradas, 0) : null;
     return {
       faltas, aulasTotal, complete,
-      progress: complete && metrics.every(m => m.aulasMinistradas != null)
-        ? 100 * metrics.reduce((sum, m) => sum + m.aulasMinistradas, 0) / aulasTotal : null,
+      aulasRestantes: taught == null ? null : aulasTotal - taught,
+      progress: taught == null ? null : 100 * taught / aulasTotal,
       courseCount: courses.length,
       reportedCount: known.length,
       totalCount: totals.length,

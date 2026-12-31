@@ -621,12 +621,17 @@
     const input = document.getElementById("extra-absences");
     const output = document.getElementById("projection-result");
     document.getElementById("absence-projection").hidden = mode !== "annual" || !total.complete;
+    const maxExtra = total.aulasRestantes ?? (total.aulasTotal - total.faltas);
+    input.max = total.complete ? String(maxExtra) : "";
     input.value = "0";
     input.oninput = () => {
       const extra = input.valueAsNumber;
-      output.textContent = !Number.isSafeInteger(extra) || extra < 0 || extra > total.aulasTotal - total.faltas
-        ? "Informe uma quantidade inteira dentro da carga anual."
-        : `Projeção de ${total.faltas + extra} faltas · ${attendanceUi.margin(total.margemFaltas - extra)}`;
+      if (!Number.isSafeInteger(extra) || extra < 0 || extra > maxExtra) {
+        output.textContent = maxExtra === 0 ? "Não restam aulas para simular."
+          : `Informe um número inteiro de 0 a ${maxExtra}.`;
+        return;
+      }
+      output.textContent = `Projeção de ${total.faltas + extra} faltas · ${attendanceUi.margin(total.margemFaltas - extra)}`;
     };
     if (mode === "annual" && total.complete) input.oninput();
     else output.textContent = "";
