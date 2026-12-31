@@ -9,6 +9,7 @@ Responda em português. Para o técnico integrado do IFFar, priorize o total anu
 3. **A cada mudança concluída, faça commit e push para o GitHub** em [pedroSalles08/InfoSIGAA](https://github.com/pedroSalles08/InfoSIGAA). O responsável autorizou esses pushes. Na `main`, use `git push origin main`. Confira o SHA remoto e informe o link do commit, testes e pendências.
 4. Se precisar de outra branch, envie cada commit com `git push -u origin HEAD` e integre o trabalho validado à `main` preservando os commits (fast-forward ou merge). Confirme com `git fetch origin` e `git merge-base --is-ancestor <sha> origin/main`. Para contar no perfil, use o e-mail Git já vinculado a `pedroSalles08`. O push isolado em uma branch secundária não basta.
 5. Sem push forçado, troca da branch padrão ou inclusão de mudanças alheias. Em conflito ou bloqueio, preserve o trabalho e explique o que falta. Tags, releases, loja e deploy exigem autorização específica. Alterar `website/` ou `.github/workflows/pages.yml` na `main` dispara publicação do site.
+6. Ao concluir cada tarefa, termine a resposta com **Prompt para o próximo chat**. Escreva um bloco curto, pronto para copiar, com o que foi feito e validado, os arquivos ou commits relevantes e as pendências. Oriente o próximo agente a ler o `AGENTS.md` e descreva o objetivo e os critérios de aceite da próxima etapa.
 
 ## Desenvolvimento e validação
 
