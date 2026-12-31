@@ -36,7 +36,7 @@ function preview() {
   });
   margem.dataset.status = metrics?.status || "";
   margem.textContent = metrics?.margemFaltas == null ? "Margem indisponível"
-    : "Limite de " + metrics.limiteFaltas + " faltas · Margem de " + metrics.margemFaltas;
+    : "Nesta disciplina · Limite de " + metrics.limiteFaltas + " faltas · Margem de " + metrics.margemFaltas;
 }
 
 function showCourse() {
@@ -47,28 +47,15 @@ function showCourse() {
   preview();
 }
 
-async function apply(next, reset = false) {
+async function apply(steps, reset = false) {
   const previous = reset ? null : (await chrome.storage.local.get(DATA_KEY))[DATA_KEY];
-  const updatedAt = new Date().toISOString();
-  const data = SigaaSnapshot.annotateChanges({
-    ok: true, status: "ok", schemaVersion: 4, updatedAt, gradesUpdatedAt: updatedAt,
-    owner: { enrollment: "0000000000", studentName: "ALUNO TESTE" },
-    courses: next.map(disciplina).map(course => ({
-      ...course, updatedAt, attendance: { ...course.attendance, updatedAt }
-    }))
-  }, previous);
-  const ids = data.courses.filter(c => c.attendance.faltas != null).map(c => c.courseId);
+  const { data, receipt } = simular(steps, previous);
+  const next = steps.at(-1);
   await chrome.storage.local.set({
     [scenarioKey]: next,
     [PRIVACY_KEY]: { deviceMode: "personal", onboardingVersion: 1 },
     [DATA_KEY]: data,
-    [COLLECTION_RECEIPT_KEY]: {
-      schemaVersion: 1, attemptedAt: updatedAt, finishedAt: updatedAt, snapshotAt: updatedAt,
-      outcome: ids.length === next.length ? "complete" : "partial", scope: "all", comparisonBaseAt: previous?.updatedAt || "",
-      failedCourses: data.courses.filter(c => c.attendance.faltas == null)
-        .map(c => ({ courseId: c.courseId, message: "Chamada pendente." })),
-      updatedCourseIds: ids, comparableCourseIds: previous ? ids : []
-    }
+    [COLLECTION_RECEIPT_KEY]: receipt
   });
   items = next;
   const frame = document.querySelector("iframe");
@@ -108,21 +95,17 @@ form.onsubmit = (event) => {
     next[curso.selectedIndex][input.name] = input.type === "number"
       ? (input.value ? input.valueAsNumber : null) : input.value;
   }
-  apply(next).catch(report);
+  apply([next]).catch(report);
 };
 function loadOptions() {
   curso.replaceChildren();
-  for (const item of items) curso.add(new Option(item.nome));
+  for (const item of items) curso.add(new Option(item.nome + (item.semAno ? " · sem ano" : ""), item.nome));
   showCourse();
 }
 
-document.querySelector("#annual").onclick = async () => {
-  const annual = Array.from({ length: 14 }, (_, i) => ({
-    nome: "Disciplina " + (i + 1), total: i ? 91 : 97, dadas: 60,
-    faltas: i ? 13 : 15, boletim: i ? 10 : 12
-  }));
+document.querySelector("#carregar").onclick = async () => {
   try {
-    await apply(annual, true);
+    await apply(etapas(document.querySelector("#cenario").value), true);
     loadOptions();
   } catch (error) { report(error); }
 };
@@ -130,7 +113,7 @@ document.querySelector("#annual").onclick = async () => {
 document.querySelector("#reset").onclick = async () => {
   if (!confirm("Restaurar as três disciplinas de exemplo?")) return;
   try {
-    await apply(exemplos(), true);
+    await apply([exemplos()], true);
     loadOptions();
   } catch (error) { report(error); }
 };
@@ -139,7 +122,7 @@ async function init() {
   const stored = await chrome.storage.local.get([scenarioKey, DATA_KEY]);
   items = stored[scenarioKey] || exemplos();
   loadOptions();
-  if (!stored[DATA_KEY]) await apply(items, true);
+  if (!stored[DATA_KEY]) await apply([items], true);
   else document.querySelector("iframe").src = "popup.html";
   form.querySelector("[type=submit]").disabled = false;
 }

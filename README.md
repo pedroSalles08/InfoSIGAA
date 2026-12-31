@@ -142,11 +142,13 @@ A extensão precisa preservar campos e estados do formulário, como `javax.faces
 Na raiz do projeto, com Node.js 18 ou superior, execute `node scripts/build-debug.js`. Em `chrome://extensions`, ative **Modo do desenvolvedor**, clique em **Carregar sem compactação** e selecione **build/infosigaa-debug**. O Chrome abre o painel na primeira instalação. Para voltar, use **Detalhes → Opções da extensão** em **InfoSIGAA • Simulador local**.
 
 1. Escolha uma disciplina, edite os valores e clique em **Aplicar simulação** antes de trocar de disciplina. O popup ao lado e o dashboard usam o mesmo cenário salvo.
-2. Experimente **No limite** e **Acima do limite**. Esses atalhos aumentam as aulas ministradas se necessário. Deixe **Faltas** vazio e informe **Faltas em Ver Notas** para conferir a pendência sem substituição da chamada.
+2. Experimente **No limite** e **Acima do limite**. Esses atalhos aumentam as aulas ministradas se necessário. Deixe **Faltas** vazio para simular falha na chamada. A leitura anterior, quando disponível, é preservada. O valor de **Faltas em Ver Notas** continua separado.
 3. Em **Notas**, um zero conta como nota lançada. Uma avaliação vazia fica pendente. O simulador calcula cada semestre pela média simples da prova e do trabalho e a anual pelos pesos de 40% e 60%. Você pode preencher os resultados manualmente.
 4. Abra o dashboard e aplique outra simulação para conferir as mudanças. **Restaurar exemplos** reinicia os dados das três disciplinas e a comparação.
-5. Use **14 turmas · 184 faltas** e selecione o integrado nas configurações do popup. Confira a diferença de +42 frente às 142 faltas de Ver Notas. No dashboard, simule mais 6 aulas. Depois, reduza a primeira chamada de 15 para 13 e confira a mudança de −2 no histórico.
+5. Em **Cenário**, selecione **14 turmas · 184 faltas**, clique em **Carregar** e escolha o integrado nas configurações do popup. Confira a diferença de +42 frente às 142 faltas de Ver Notas. No dashboard, simule mais 6 aulas. Depois, reduza a primeira chamada de 15 para 13 e confira a mudança de −2 no histórico.
 6. Com 1.280 aulas previstas e 840 ministradas, simule 440 faltas adicionais e depois tente 441. A segunda tentativa deve mostrar o intervalo permitido. Sem a contagem completa de aulas ministradas, a simulação usa apenas a carga prevista menos as faltas registradas como teto.
+
+Cada cenário substitui a simulação e seu histórico. Experimente também o início do ano, a cobertura incompleta (12 consultas, uma leitura anterior e uma pendência), a turma sem ano, a correção de 184 para 182, as chamadas no mesmo dia (2, 3 e uma repetição de 2), a entrada da 14ª disciplina, o limite atingido (300 de 300) e o encerramento da carga anual. No último caso, não há mais aulas para simular.
 
 Esta cópia usa armazenamento próprio em modo pessoal e substitui a coleta pelo painel. Ela testa a interface e os cálculos sem consultar o SIGAA. Após editar o código, repita o comando, recarregue a extensão de teste no Chrome e reabra o painel.
 
