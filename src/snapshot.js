@@ -216,16 +216,19 @@
 
   function compareAnnual(data, previous) {
     const total = model.getGlobalAttendance(data.courses);
-    const baseline = previous?.annualBaseline;
+    const year = data.courses.find(c => c.year)?.year;
+    const sameYear = year && previous?.courses?.some(c => c.year === year);
+    const baseline = sameYear ? previous.annualBaseline : null;
     const ids = JSON.stringify(data.courses.map(c => [c.year, c.courseId]).sort());
     const comparable = total.covered && baseline?.ids === ids;
-    const annualHistory = comparable ? [...(previous.annualHistory || [])] : [];
+    // Uma nova composição muda a base de comparação, mas mantém as mudanças já observadas.
+    const annualHistory = sameYear ? [...(previous.annualHistory || [])] : [];
     if (comparable && baseline.faltas !== total.faltas) {
       annualHistory.push({ detectedAt: data.updatedAt, before: baseline.faltas, after: total.faltas });
     }
     return {
       ...data,
-      annualHistory: total.covered ? annualHistory : previous?.annualHistory || [],
+      annualHistory,
       annualDelta: comparable ? total.faltas - baseline.faltas : null,
       annualBaseline: total.covered ? { ids, faltas: total.faltas, at: data.updatedAt } : baseline
     };

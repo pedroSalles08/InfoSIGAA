@@ -233,6 +233,20 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   assert.equal(timeline(reduced.courses).observations[0].before, 6);
   assert.equal(reduced.annualHistory[0].after, 4);
   assert.equal(reduced.annualDelta, -2);
+  const twoForms = portal.slice(0, portal.indexOf('<form id="form_acessarTurmaVirtualj_id_2"'));
+  const expandedYear = (count) => run([
+    room.replaceAll("2026", "2027"), totalsOnly.replace("6</p>", "4</p>"),
+    room.replaceAll("2026", "2027").replaceAll("TEST_TURMA_1", "TEST_TURMA_2")
+      .replaceAll("FÍSICA", "PROGRAMAÇÃO WEB II").replaceAll("99990001", "99990002"),
+    secondFrequency.replaceAll("2026", "2027").replace("6</p>", count + "</p>")
+  ], { html: twoForms });
+  const expanded = await expandedYear(6);
+  assert.equal(expanded.collectionReceipt.outcome, "complete");
+  assert.equal(expanded.annualDelta, null);
+  assert.deepEqual(expanded.annualHistory, reduced.annualHistory);
+  const resumed = await expandedYear(7);
+  assert.equal(resumed.annualDelta, 1);
+  assert.deepEqual(resumed.annualHistory.map(item => [item.before, item.after]), [[6, 4], [10, 11]]);
   const obsolete = await run([room, frequency]);
   assert.equal(obsolete.ok, false);
   assert.equal(obsolete.cachedData.courses[0].year, "2027");
