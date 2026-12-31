@@ -559,8 +559,7 @@
       frequencyTable(table, totals, details);
     }
     const faltas = totals.size === 1 ? [...totals][0] : null;
-    const detailedCount = details.reduce((sum, entry) => sum + entry.faltas, 0);
-    return { faltas, details: faltas != null && detailedCount <= faltas ? details : [] };
+    return { faltas, details: academicModel.attendanceDetails(details, faltas) };
   }
 
   function extractTableNear(html, markerText) {

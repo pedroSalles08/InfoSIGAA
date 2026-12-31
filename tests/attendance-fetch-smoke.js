@@ -121,6 +121,24 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   assert.equal(timeline(checked.courses).observations.length, 1);
   assert.equal(timeline(checked.courses).lessons[0].detectedAt, data.updatedAt);
   assert.equal(calls.at(-1).target, url);
+  const sameDate = frequency.replace("22/04", "08/04");
+  const twice = await run([room, sameDate]);
+  assert.deepEqual(timeline(twice.courses).lessons.map(item => item.cumulative), [2, 6]);
+  const repeated = await run([room, sameDate.replace("</table>",
+    "<tr><td>08/04/2026</td><td>2</td><td>2</td></tr></table>")]);
+  assert.deepEqual(repeated.courses[0].attendance.details, twice.courses[0].attendance.details);
+  const justTotal = frequency.replace(/<table>[\s\S]*?<\/table>/, "");
+  for (const count of [6, 8]) {
+    const saved = await run([room, justTotal.replace("6</p>", count + "</p>")]);
+    const history = timeline(saved.courses);
+    assert.equal(history.cumulative, 6);
+    assert.ok(history.lessons.every(item => item.unconfirmed));
+    assert.deepEqual(saved.courses[0].attendance.details, twice.courses[0].attendance.details);
+    assert.equal(saved.courses[0].attendance.faltas, count);
+  }
+  const reconfirmed = await run([room, sameDate]);
+  assert.ok(timeline(reconfirmed.courses).lessons.every(item => !item.unconfirmed));
+  assert.deepEqual(reconfirmed.courses[0].attendance.details, twice.courses[0].attendance.details);
   const partial = await run([room, wrong, room.replaceAll("FÍSICA", "PROGRAMAÇÃO WEB II").replaceAll("99990001", "99990002"),
     frequency.replaceAll("FÍSICA", "PROGRAMAÇÃO WEB II").replaceAll("99990001", "99990002"), "<p>erro</p>"], { html: portal });
   assert.equal(partial.collectionReceipt.outcome, "partial");

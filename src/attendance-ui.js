@@ -133,6 +133,9 @@
     if (entries.length) {
       const dates = node("details", "absence-dates");
       dates.append(node("summary", "", "Faltas por data"));
+      if (entries.some(item => item.unconfirmed)) {
+        dates.append(node("p", "absence-warning", "Datas anteriores, não reconfirmadas nesta consulta."));
+      }
       for (const item of entries) dates.append(node("p", "", `${item.date} · ${item.faltas} ${item.faltas === 1 ? "falta" : "faltas"}`));
       box.append(dates);
     }

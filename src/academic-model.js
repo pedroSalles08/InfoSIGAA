@@ -231,6 +231,22 @@
     };
   }
 
+  function attendanceDetails(details, faltas, year) {
+    if (!Number.isSafeInteger(faltas) || faltas <= 0) return [];
+    const unique = new Map();
+    for (const item of details || []) {
+      if (typeof item?.date !== "string" || !Number.isSafeInteger(item.faltas) || item.faltas <= 0) continue;
+      const key = item.date.split("/").reverse().join("-");
+      const date = new Date(key);
+      if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== key ||
+          (year && !key.startsWith(year + "-"))) continue;
+      // Sem identificador da chamada, só distinguimos linhas pela data e pela quantidade.
+      unique.set(key + ":" + item.faltas, item);
+    }
+    const entries = [...unique.values()];
+    return entries.reduce((sum, item) => sum + item.faltas, 0) <= faltas ? entries : [];
+  }
+
   function attendanceTimeline(courses) {
     const lessons = [];
     const observations = [];
@@ -239,16 +255,11 @@
     for (const course of current) {
       if (hasYear && !course.year) continue;
       for (const item of course.attendanceHistory || []) observations.push({ ...item, course });
-      const details = course.attendance?.details || [];
-      if (course.attendance?.faltas == null || details.reduce((sum, item) => sum + item.faltas, 0) > course.attendance?.faltas) continue;
-      const seen = new Set();
-      for (const item of details) {
+      const attendance = course.attendance;
+      const unconfirmed = Boolean(attendance?.detailsUnconfirmed || course.attendanceError);
+      for (const item of attendanceDetails(attendance?.details, attendance?.faltas, course.year)) {
         const key = item.date.split("/").reverse().join("-");
-        const date = new Date(key);
-        if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== key ||
-            (course.year && !key.startsWith(course.year + "-")) || seen.has(key)) continue;
-        seen.add(key);
-        lessons.push({ ...item, key, course });
+        lessons.push({ ...item, key, course, unconfirmed });
       }
     }
     lessons.sort((a, b) => a.key.localeCompare(b.key));
@@ -282,6 +293,7 @@
     getCoursePerformance,
     getAttendanceMetrics,
     annualCourses,
+    attendanceDetails,
     attendanceTimeline,
     getGlobalAttendance,
     getSemester,

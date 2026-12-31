@@ -569,9 +569,10 @@
       const list = create("ol");
       for (const entry of lessons) {
         const detected = entry.detectedAt ? ` · Detecção em ${formatDateTime(entry.detectedAt)}` : "";
+        const status = entry.unconfirmed ? " · Data anterior, não reconfirmada" : "";
         const row = create("li");
         row.append(create("strong", "", `${entry.date} · ${uiModel.courseName(entry.course)}`),
-          create("span", "", `+${entry.faltas} · Acumulado ${entry.cumulative}${detected}`));
+          create("span", "", `+${entry.faltas} · Acumulado ${entry.cumulative}${detected}${status}`));
         list.append(row);
       }
       content.append(list);

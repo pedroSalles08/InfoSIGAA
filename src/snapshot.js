@@ -238,11 +238,17 @@
       history.push({ detectedAt, before: Number(change.previousValue), after: Number(change.currentValue) });
     }
     const attendance = course.attendance;
-    if (course.attendanceError || !attendance?.details?.length) return { ...course, attendanceHistory: history };
+    if (course.attendanceError || attendance?.faltas == null) return { ...course, attendanceHistory: history };
 
     // As datas descrevem o total atual. Uma correção substitui a linha anterior.
     const old = previous?.attendance?.details || [];
-    const details = attendance.details.map(entry => {
+    const current = model.attendanceDetails(attendance.details, attendance.faltas, course.year);
+    if (!current.length) {
+      const details = model.attendanceDetails(old, attendance.faltas, course.year);
+      return { ...course, attendance: { ...attendance, details, detailsUnconfirmed: details.length > 0 },
+        attendanceHistory: history };
+    }
+    const details = current.map(entry => {
       const match = old.find(item => item.date === entry.date && item.faltas === entry.faltas);
       return { ...entry, detectedAt: match?.detectedAt || (match && previous.attendance.updatedAt) || detectedAt };
     });
@@ -325,7 +331,8 @@
     return compareAnnual({
       ...currentData,
       courses: (currentData.courses || []).map((course) => {
-        const previous = previousCourses.get(course.courseId);
+        const candidate = previousCourses.get(course.courseId);
+        const previous = candidate?.year === course.year ? candidate : null;
         if (course.stale) return { ...course, frequencyChange: null, changes: [], changeStatus: "unchanged", recentChangeStatus: "unchanged" };
         const annotated = annotateCourseChanges(course, previous, detectedAt);
         return trackAttendance({ ...annotated, frequencyChange: frequencyChange(course, previous, detectedAt) },
