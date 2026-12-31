@@ -44,6 +44,8 @@ Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualiza
 - O popup abre em **Faltas**. Use **Atualizar faltas** para consultar a chamada sem abrir Ver Notas. A opção **Notas** mostra os dados salvos e **Atualizar tudo** consulta as duas fontes.
 - A soma usa apenas o total explícito de Frequência de cada turma. Zero e correções para baixo são válidos. Expanda a disciplina para comparar com Ver Notas e conferir as datas.
 - O resumo separa turmas consultadas, leituras anteriores e pendências. Se uma turma desaparecer da lista, o painel mantém a última chamada conhecida da mesma matrícula e ano e marca a cobertura parcial.
+- Uma turma sem ano confirmado não bloqueia atualizações das outras. O subtotal anual exclui leituras sem ano e a margem fica indisponível enquanto houver pendências.
+- Se a linha de notas não corresponder às colunas do cabeçalho, o painel sinaliza a falha e mantém as notas anteriores. A chamada pode ser atualizada normalmente.
 - No modo pessoal, mantém o último resultado válido em `chrome.storage.local` e compara cada atualização com o snapshot anterior.
 - No modo compartilhado e em janelas anônimas, mantém dados acadêmicos apenas temporariamente durante a sessão atual do Chrome; o painel pode ser reaberto enquanto essa sessão estiver ativa.
 - Oferece controle para limpar notas, frequência e histórico de mudanças sem alterar a sessão do SIGAA.
@@ -64,7 +66,9 @@ Com 184 faltas em 1.280 aulas previstas, o consumo é de 57,5% do limite de 320 
 
 Se a lista ou as chamadas estiverem incompletas, confira o subtotal e as datas anteriores. Se a carga em aulas estiver ausente ou incompatível, a extensão suspende a estimativa. Tente atualizar pela Turma Virtual quando houver divergência com a lista do Portal. A diferença global frente a Ver Notas exige as mesmas turmas nas duas fontes.
 
-O **Histórico de faltas** separa o acumulado das datas de aula disponíveis das mudanças de total detectadas entre consultas. A primeira leitura estabelece a base de comparação. Atualizar novamente com o mesmo total não cria outra mudança. O histórico segue o modo de privacidade e é removido com **Limpar dados**.
+O **Histórico de faltas** separa o acumulado por data de aula das mudanças de total detectadas entre consultas. Na mesma turma e data, chamadas com quantidades diferentes entram no acumulado. Sem identificador da chamada, linhas com a mesma data e quantidade contam uma vez. O total explícito de Frequência continua valendo. Quando só o total é informado, as datas anteriores compatíveis ficam marcadas como não reconfirmadas. Se a soma delas ultrapassar o novo total, elas saem do acumulado.
+
+A primeira leitura completa estabelece a base de comparação. Se entrar uma disciplina no mesmo ano, as mudanças anteriores continuam no histórico. A comparação anual recomeça com a nova lista completa. Atualizar novamente com o mesmo total não cria outra mudança. O histórico segue o modo de privacidade e é removido com **Limpar dados**.
 
 ### O que a extensão não faz
 
@@ -142,6 +146,7 @@ Na raiz do projeto, com Node.js 18 ou superior, execute `node scripts/build-debu
 3. Em **Notas**, um zero conta como nota lançada. Uma avaliação vazia fica pendente. O simulador calcula cada semestre pela média simples da prova e do trabalho e a anual pelos pesos de 40% e 60%. Você pode preencher os resultados manualmente.
 4. Abra o dashboard e aplique outra simulação para conferir as mudanças. **Restaurar exemplos** reinicia os dados das três disciplinas e a comparação.
 5. Use **14 turmas · 184 faltas** e selecione o integrado nas configurações do popup. Confira a diferença de +42 frente às 142 faltas de Ver Notas. No dashboard, simule mais 6 aulas. Depois, reduza a primeira chamada de 15 para 13 e confira a mudança de −2 no histórico.
+6. Com 1.280 aulas previstas e 840 ministradas, simule 440 faltas adicionais e depois tente 441. A segunda tentativa deve mostrar o intervalo permitido. Sem a contagem completa de aulas ministradas, a simulação usa apenas a carga prevista menos as faltas registradas como teto.
 
 Esta cópia usa armazenamento próprio em modo pessoal e substitui a coleta pelo painel. Ela testa a interface e os cálculos sem consultar o SIGAA. Após editar o código, repita o comando, recarregue a extensão de teste no Chrome e reabra o painel.
 
