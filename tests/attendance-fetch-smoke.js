@@ -189,6 +189,19 @@ async function run(responses, { scope = "attendance", html = first, context = { 
   assert.equal(unknown.courses[0].attendance.faltas, 0);
   assert.equal(unknown.courses[0].frequencyChange.previousValue, "6");
   assert.equal(unknown.courses[0].updatedAt, fallback.courses[0].updatedAt);
+  const truncated = grades.replace(/<td>7,5<\/td>[\s\S]*?<\/tr>/, "</tr>");
+  const malformed = await run([room, frequency, truncated], { scope: "all" });
+  assert.equal(malformed.courses[0].attendance.faltas, 6);
+  assert.equal(malformed.collectionReceipt.outcome, "partial");
+  assert.ok(malformed.courses[0].stale);
+  assert.match(malformed.courses[0].refreshError, /cabeçalho/);
+  for (const key of ["performance", "periods", "summary", "updatedAt"]) {
+    assert.deepEqual(malformed.courses[0][key], unknown.courses[0][key]);
+  }
+  assert.equal(malformed.gradesUpdatedAt, unknown.gradesUpdatedAt);
+  assert.equal(parseGrades(truncated).hasGrades, false);
+  assert.equal(parseGrades(grades.replace("<td>9,0</td>", "")).hasGrades, false);
+  assert.equal(parseGrades(grades.replace("<td>9,0</td>", "<td>9,0</td><td>0</td>")).hasGrades, false);
   const next = await run([room.replaceAll("2026", "2027"), frequency.replaceAll("2026", "2027")]);
   assert.equal(next.courses.length, 1);
   assert.equal(next.courses[0].frequencyChange, null);

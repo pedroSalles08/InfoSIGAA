@@ -305,6 +305,7 @@
     const gradesHtml = await postJsf(menu, action, signal);
     verifyCourse(gradesHtml, fields, courses);
     const grades = parser.parseGradesPage(gradesHtml, fields);
+    if (grades.incompatibleRow) throw new Error("A linha de notas não corresponde ao cabeçalho da turma.");
     if (!grades.hasGrades && !/nenhuma nota (?:foi )?lançada|notas ainda n[ãa]o (?:foram )?lançadas|sem notas lançadas/i.test(parser.stripTags(gradesHtml))) {
       throw new Error("Não foi possível identificar a tabela de notas da turma.");
     }

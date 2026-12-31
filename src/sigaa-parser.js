@@ -802,14 +802,6 @@
     return text === "--" ? "" : text;
   }
 
-  function grade(label, value) {
-    return {
-      label,
-      value: valueOrEmpty(value),
-      rawValue: normalizeText(value)
-    };
-  }
-
   function isIdentityHeader(text) {
     const key = normalizeKey(text);
     return key === "matricula" || key === "nome" || key === "matricula nome";
@@ -1109,14 +1101,7 @@
     };
   }
 
-  function parseGenericGradeRow(tableHtml) {
-    const grid = parseTableGrid(tableHtml);
-    const studentRowIndex = grid.findIndex((row) => rowLooksLikeStudent(getExpandedRowTexts(row)));
-
-    if (studentRowIndex < 0) {
-      return null;
-    }
-
+  function parseGenericGradeRow(grid, studentRowIndex) {
     const studentCells = getExpandedRowTexts(grid[studentRowIndex]);
     const { gradeStartIndex, ...identity } = getStudentIdentity(studentCells);
     const periodsByName = new Map();
@@ -1172,53 +1157,6 @@
     };
   }
 
-  function parseSpecificGradeRow(cells) {
-    const { gradeStartIndex, ...identity } = getStudentIdentity(cells);
-    const firstSemesterLabels = ["FE", "CE", "TL", "PE", "Cap", "Nota"];
-    let index = gradeStartIndex;
-
-    const firstSemester = firstSemesterLabels.map((label) => grade(label, cells[index++]));
-    const secondSemester = [grade("Nota", cells[index++])];
-    const exam = [grade("Nota", cells[index++])];
-
-    const periods = [
-      { name: "1º Semestre", grades: firstSemester },
-      { name: "2º Semestre", grades: secondSemester },
-      { name: "Exame", grades: exam }
-    ];
-    const summary = {
-      mediaAnual: valueOrEmpty(cells[index++]),
-      resultado: valueOrEmpty(cells[index++]),
-      faltas: valueOrEmpty(cells[index++]),
-      situacao: valueOrEmpty(cells[index++])
-    };
-
-    return {
-      ...identity,
-      periods,
-      performance: { ...buildPerformance(periods, summary), needsRefresh: true },
-      summary,
-      rawCells: cells
-    };
-  }
-
-  function parseFallbackGradeRow(cells) {
-    const { gradeStartIndex, ...identity } = getStudentIdentity(cells);
-    const periods = [
-      {
-        name: "Notas",
-        grades: cells.slice(gradeStartIndex).map((value, index) => grade(`Campo ${index + 1}`, value))
-      }
-    ];
-    return {
-      ...identity,
-      periods,
-      performance: { ...buildPerformance(periods, {}), needsRefresh: true },
-      summary: {},
-      rawCells: cells
-    };
-  }
-
   function extractCourseTitleFromGradesPage(html, fallbackCourse) {
     const marker = "Alunos Matriculados";
     const markerIndex = String(html || "").toLowerCase().indexOf(marker.toLowerCase());
@@ -1260,10 +1198,20 @@
     const headers = normalizeKey(rows.slice(0, rows.indexOf(dataRow)).flat().join(" "));
     const recognized = /matricula/.test(headers) && /semestre|unidade|media anual|avaliacao|exame/.test(headers);
 
-    if (students.length !== 1 || !recognized) {
+    // Compare as colunas reais, já expandidos os rowspan e colspan do cabeçalho.
+    const grid = parseTableGrid(tableHtml);
+    const studentIndex = grid.findIndex(row => rowLooksLikeStudent(getExpandedRowTexts(row)));
+    const headerWidth = Math.max(0, ...grid.slice(0, studentIndex)
+      .filter(row => row.some(slot => !isTableTitleHeader(slot.cell.text)))
+      .map(row => row.length));
+    const compatible = studentIndex >= 0 && dataRow?.length === headerWidth &&
+      grid[studentIndex].length === headerWidth && grid[studentIndex].every(slot => slot.isOrigin);
+
+    if (students.length !== 1 || !recognized || !compatible) {
       return {
         tableFound: true,
         hasGrades: false,
+        incompatibleRow: rows.some(row => getStudentIdentity(row).enrollment),
         course,
         studentName: "",
         enrollment: "",
@@ -1273,11 +1221,7 @@
       };
     }
 
-    const parsedRow = parseGenericGradeRow(tableHtml) || (
-      dataRow.length >= 12
-        ? parseSpecificGradeRow(dataRow)
-        : parseFallbackGradeRow(dataRow)
-    );
+    const parsedRow = parseGenericGradeRow(grid, studentIndex);
 
     return {
       tableFound: true,
