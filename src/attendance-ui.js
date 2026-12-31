@@ -23,18 +23,38 @@
     return `${value} ${units} de margem`;
   }
 
-  function bar(metrics) {
-    const track = node("span", "absence-track");
+  function bar(value, className = "") {
+    const track = node("span", `absence-track ${className}`.trim());
     track.setAttribute("aria-hidden", "true");
-    if (metrics?.margemFaltas != null) {
-      const fill = node("span", "absence-fill");
-      const ratio = metrics.limiteFaltas ? metrics.faltas / metrics.limiteFaltas : Number(metrics.faltas > 0);
-      fill.style.width = `${Math.min(100, ratio * 100)}%`;
-      track.appendChild(fill);
-    } else {
+    if (value == null) {
       track.hidden = true;
+    } else {
+      const fill = node("span", "absence-fill");
+      fill.style.width = `${Math.min(100, value)}%`;
+      track.appendChild(fill);
     }
     return track;
+  }
+
+  function annualProgress(total) {
+    const progress = node("div", "annual-progress");
+    function row(label, count, limit, value, className) {
+      const line = node("div", "absence-headline");
+      const title = node("span", "", label);
+      title.append(node("small", "", ` · ${formatNumber(count)} de ${formatNumber(limit)}`));
+      line.append(title, node("strong", "", percent(value)));
+      progress.append(line, bar(value, className));
+    }
+    const remaining = total.aulasRestantes;
+    if (remaining != null) {
+      row("Aulas ministradas", total.aulasMinistradas, total.aulasTotal, total.progress, "taught");
+    }
+    row("Limite de faltas consumido", total.faltas, total.limiteFaltas, total.consumo);
+    const status = remaining == null ? "Sem a contagem de aulas ministradas de todas as turmas, não é possível calcular o avanço anual."
+      : remaining === 0 ? "Carga anual concluída · 0 aulas restantes"
+      : remaining === 1 ? "1 aula restante" : `${formatNumber(remaining)} aulas restantes`;
+    progress.append(node("p", "absence-sources", status));
+    return progress;
   }
 
   function signed(n) {
@@ -49,7 +69,9 @@
     const { faltas, covered, complete, frequencyCount, courseCount, preservedCount, pendingCount } = total;
     const annual = mode === "annual";
     const block = node("div", `absence-summary ${annual ? total.status : ""}`);
-    const note = text => block.append(node("p", "absence-sources", text));
+    const compare = dashboard && annual && complete;
+    const facts = compare ? node("div", "annual-facts") : block;
+    const note = text => facts.append(node("p", "absence-sources", text));
     const line = node("div", "absence-headline");
     const amount = node("span", "absence-count");
     const year = courses.find(c => c.year)?.year || "";
@@ -57,18 +79,19 @@
     const label = !covered ? `${unit} · subtotal` : annual && year ? `${unit} em ${year}` : `${unit} nas chamadas`;
     amount.append(node("strong", "", faltas ?? "—"), node("span", "", label));
     line.append(amount);
-    if (annual && complete) {
+    if (!dashboard && annual && complete) {
       const ratio = node("span", "absence-ratio");
       ratio.append(node("strong", "", percent(total.consumo)), node("span", "", "do limite"));
       line.append(ratio);
     }
-    block.append(line);
+    facts.append(line);
     if (annual && complete) {
       const estimate = node("div", "absence-estimate");
       estimate.append(node("strong", "", margin(total.margemFaltas)),
         node("span", "", `Limite estimado · ${total.limiteFaltas} aulas`));
-      block.append(bar(total), estimate);
-      note(`${formatNumber(total.aulasTotal)} aulas previstas · limite estimado de 25%`);
+      if (!dashboard) facts.append(bar(total.consumo));
+      facts.append(estimate);
+      if (!dashboard) note(`${formatNumber(total.aulasTotal)} aulas previstas · limite estimado de 25%`);
     } else if (annual) {
       note(!covered ? "Cobertura parcial. Margem anual indisponível."
         : "Limite indisponível. Confira a carga em aulas e as contagens de cada turma.");
@@ -81,6 +104,7 @@
       note(total.gradesDifference == null ? "Sem comparação completa com Ver Notas."
         : `Ver Notas · ${faltas - total.gradesDifference} faltas · Diferença nas chamadas ${signed(total.gradesDifference)}`);
     }
+    if (compare) block.append(facts, annualProgress(total));
     container.append(block);
   }
 
@@ -102,7 +126,7 @@
     box.append(numbers);
     if (component) {
       info.append(node("strong", "", margin(m?.margemFaltas)));
-      box.append(bar(m));
+      box.append(bar(m?.consumo));
     }
     box.append(info);
     return box;

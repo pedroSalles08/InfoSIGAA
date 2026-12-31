@@ -62,7 +62,7 @@ Não mova nem exclua a pasta enquanto a extensão estiver instalada. As atualiza
 
 No [técnico integrado do IFFar](https://www.iffarroupilha.edu.br/component/k2/attachments/download/56548/85b5f1ba35da69d97318aafa979f5da4#page=13), a referência de 75% de presença considera o conjunto anual. O limite estimado é a soma das aulas previstas dividida por quatro, arredondada para baixo uma única vez. A margem é o limite menos as faltas. No modo por disciplina, o cálculo vale para cada componente separadamente. São estimativas em aulas, sem determinar aprovação.
 
-Com 184 faltas em 1.280 aulas previstas, o consumo é de 57,5% do limite de 320 e a margem é de 136 aulas. A presença atual considera somente as aulas ministradas. A simulação de mais 6 faltas projeta 190 e margem de 130, sem alterar a coleta.
+Com 184 faltas em 1.280 aulas previstas, o consumo é de 57,5% do limite de 320 e a margem é de 136 aulas. No dashboard, compare esse consumo com o avanço da carga anual. Com 840 aulas ministradas, o ano avançou 65,63% e restam 440 aulas. Sem contagens completas de aulas ministradas, o avanço e as aulas restantes ficam indisponíveis. A presença atual considera somente as aulas ministradas. A simulação de mais 6 faltas projeta 190 e margem de 130, sem alterar a coleta.
 
 Se a lista ou as chamadas estiverem incompletas, confira o subtotal e as datas anteriores. Se a carga em aulas estiver ausente ou incompatível, a extensão suspende a estimativa. Tente atualizar pela Turma Virtual quando houver divergência com a lista do Portal. A diferença global frente a Ver Notas exige as mesmas turmas nas duas fontes.
 

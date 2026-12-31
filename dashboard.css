@@ -116,7 +116,15 @@ h1 { font-size: 24px; } h2 { font-size: 20px; } h3 { font-size: 15px; }
 .attendance-note { margin-top: 8px; }
 .absence-summary { font-size: 14px; }
 .absence-summary .absence-count strong { font-size: 34px; }
-.absence-summary .absence-ratio strong { font-size: 26px; }
+.absence-summary:has(.annual-progress) { display: grid; grid-template-columns: 1fr 1.3fr; align-items: center; gap: 32px; }
+.annual-facts .absence-estimate { justify-content: start; gap: 4px 16px; margin-top: 6px; }
+.annual-progress { padding-left: 32px; border-left: 1px solid var(--border-strong); }
+.annual-progress .absence-headline { color: var(--text); }
+.annual-progress small { color: var(--muted); font-size: 12px; }
+.annual-progress .absence-track { margin: 7px 0 14px; height: 8px; }
+.annual-progress .absence-fill { height: 100%; }
+.annual-progress .taught .absence-fill { background: #8cbcf5; }
+.annual-progress .absence-sources { color: var(--text); }
 .absence-summary .absence-sources { font-size: 12px; }
 .absence-comparison { margin-right: 12px; }
 .absence-comparison .absence-numbers { font-size: 11.5px; }
@@ -146,6 +154,8 @@ h1 { font-size: 24px; } h2 { font-size: 20px; } h3 { font-size: 15px; }
 .empty-state strong { display: block; margin-bottom: 3px; color: var(--text-strong); }
 
 @media (max-width: 940px) {
+  .absence-summary:has(.annual-progress) { grid-template-columns: 1fr; gap: 16px; }
+  .annual-progress { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--border); }
   .topbar-inner { align-items: flex-start; padding-block: 12px; }
   .header-actions { flex-wrap: wrap; justify-content: flex-end; }
   .bulletin-summary, .detail-inner { grid-template-columns: 1fr; }
@@ -172,7 +182,6 @@ h1 { font-size: 24px; } h2 { font-size: 20px; } h3 { font-size: 15px; }
   .absence-summary { padding: 12px; font-size: 12px; }
   .absence-comparison { grid-column: 1 / -1; margin: 0; }
   .bulletin-meta { grid-template-columns: 1fr; }
-  .absence-summary .absence-ratio strong { font-size: 21px; }
   .dashboard { gap: 27px; padding-block: 24px 44px; }
   .focus-control { grid-template-columns: 1fr; gap: 4px; }
   .focus-control select, .search-field input { min-height: 44px; }
@@ -205,6 +214,7 @@ h1 { font-size: 24px; } h2 { font-size: 20px; } h3 { font-size: 15px; }
 .simulator { scroll-margin-top: 85px; }
 
 #absence-projection:not([hidden]) {
+  margin-top: 12px;
   display: flex;
   align-items: center;
   gap: 12px 20px;

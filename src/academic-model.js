@@ -220,6 +220,7 @@
       ? metrics.reduce((sum, m) => sum + m.aulasMinistradas, 0) : null;
     return {
       faltas, aulasTotal, complete,
+      aulasMinistradas: taught,
       aulasRestantes: taught == null ? null : aulasTotal - taught,
       progress: taught == null ? null : 100 * taught / aulasTotal,
       courseCount: courses.length,

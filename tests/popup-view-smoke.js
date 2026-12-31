@@ -77,6 +77,31 @@ setImmediate(async () => {
   assert.equal(byId("attendance-setup").hidden, true);
   assert.equal(byId("attendance-mode").value, "annual");
 
+  // O mesmo resumo ganha duas escalas apenas no dashboard anual.
+  const overview = new Element();
+  const annual = [{ year: "2026", attendance: { faltas: 184, aulasTotal: 1280, aulasMinistradas: 840 } }];
+  const renderSummary = (mode = "annual", dashboard = true) =>
+    context.InfoSigaaAttendanceUi.summary(overview, annual, mode, {}, dashboard);
+  renderSummary();
+  for (const text of ["840 de 1.280", "65,63%", "184 de 320", "57,5%", "440 aulas restantes"]) {
+    assert.ok(overview.textContent.includes(text), text);
+  }
+  assert.match(overview.textContent, /136 aulas de margem/);
+  renderSummary("component");
+  assert.doesNotMatch(overview.textContent, /consumido|restantes/);
+  renderSummary("annual", false);
+  assert.doesNotMatch(overview.textContent, /Aulas ministradas/);
+  annual[0].attendance.aulasMinistradas = 1280;
+  renderSummary();
+  assert.match(overview.textContent, /Carga anual concluída/);
+  delete annual[0].attendance.aulasMinistradas;
+  renderSummary();
+  assert.match(overview.textContent, /57,5%.*não é possível calcular o avanço/);
+  annual[0].attendanceError = "Falha";
+  renderSummary();
+  assert.match(overview.textContent, /Cobertura parcial/);
+  assert.doesNotMatch(overview.textContent, /consumido|restantes|aulas de margem/);
+
   const storage = context.InfoSigaaPrivacyStorage;
   const tick = () => new Promise(resolve => setImmediate(resolve));
   const clickChoice = (id, dataset) => byId(id).listeners.click({ target: { closest: () => ({ dataset }) } });

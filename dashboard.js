@@ -554,15 +554,12 @@
     }
   }
 
-  function renderAttendanceHistory(courses, total, annual) {
+  function renderAttendanceHistory(courses, annual) {
     const content = document.getElementById("history-content");
     content.replaceChildren();
     if (!courses.length) return;
     const { lessons, observations, cumulative } = model.attendanceTimeline(courses);
     const note = text => content.append(create("p", "", text));
-    if (annual && total.consumo != null && total.progress != null) {
-      note(`Aulas ministradas · ${formatNumber(total.progress)}% da carga anual. Faltas · ${formatNumber(total.consumo)}% do limite.`);
-    }
     if (lessons.length) {
       content.append(create("h3", "", "Por data da aula"));
       note(`Acumulado de ${cumulative} faltas com data informada. O total da chamada pode incluir outras faltas.`);
@@ -610,6 +607,7 @@
     elements["attendance-section"].hidden = !courses.length;
     const mode = simulationSettings.attendanceMode;
     const component = mode === "component";
+    document.querySelector(".attendance-note").hidden = Boolean(mode);
     document.getElementById("absence-column").textContent = component ? "Faltas · margem estimada" : "Faltas na chamada";
     for (const option of document.querySelectorAll('option[value="margin"], option[value="limit"]')) {
       option.hidden = option.disabled = !component;
@@ -617,10 +615,10 @@
     }
     attendanceUi.summary(elements["attendance-overview"], courses, mode, currentData, true);
     const total = model.getGlobalAttendance(courses);
-    renderAttendanceHistory(courses, total, mode === "annual");
+    renderAttendanceHistory(courses, mode === "annual");
     const input = document.getElementById("extra-absences");
     const output = document.getElementById("projection-result");
-    document.getElementById("absence-projection").hidden = mode !== "annual" || !total.complete;
+    document.getElementById("absence-projection").hidden = mode !== "annual" || !total.complete || total.aulasRestantes === 0;
     const maxExtra = total.aulasRestantes ?? (total.aulasTotal - total.faltas);
     input.max = total.complete ? String(maxExtra) : "";
     input.value = "0";
